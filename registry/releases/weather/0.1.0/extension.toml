@@ -1,0 +1,53 @@
+id = "weather"
+
+[permissions]
+network = ["api.open-meteo.com"]
+
+[[widget]]
+name = "weather-status"
+label = { en = "Weather Status" }
+category = "Environment"
+refresh_seconds = 30
+
+[[widget]]
+name = "today-forecast"
+label = { en = "Today & Forecast" }
+category = "Environment"
+refresh_seconds = 30
+
+[[widget]]
+name = "weather"
+label = { en = "Weather" }
+category = "Environment"
+refresh_seconds = 30
+
+[[widget]]
+name = "temperature"
+label = { en = "Temperature" }
+category = "Environment"
+refresh_seconds = 30
+
+[[setting]]
+key = "latitude"
+kind = "number"
+label = { en = "Latitude" }
+min = -90
+max = 90
+step = 0.01
+optional = true
+
+[[setting]]
+key = "longitude"
+kind = "number"
+label = { en = "Longitude" }
+min = -180
+max = 180
+step = 0.01
+optional = true
+
+[[setting]]
+key = "unit"
+kind = "choice"
+label = { en = "Unit" }
+default = "celsius"
+choices = [{ value = "celsius", label = { en = "Celsius" } }, { value = "fahrenheit", label = { en = "Fahrenheit" } }]

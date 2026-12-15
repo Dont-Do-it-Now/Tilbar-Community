@@ -1,0 +1,8 @@
+# Compatibility manifest generated for the existing Tilbar extension loader.
+id = "day-timeline"
+
+[[widget]]
+name = "day-timeline"
+label = { en = "Day Timeline" }
+category = "Productivity"
+refresh_seconds = 1

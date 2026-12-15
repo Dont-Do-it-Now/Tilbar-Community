@@ -1,0 +1,70 @@
+id = "online"
+
+[permissions]
+network = ["api.frankfurter.dev", "api.sunrise-sunset.org", "api.coingecko.com", "www.youtube.com"]
+
+[[widget]]
+name = "currency"
+label = { en = "Currency" }
+category = "Online"
+refresh_seconds = 60
+
+[[widget]]
+name = "crypto"
+label = { en = "Crypto" }
+category = "Finance"
+refresh_seconds = 60
+
+[[widget]]
+name = "sunrise-sunset"
+label = { en = "Sunrise & Sunset" }
+category = "Online"
+refresh_seconds = 60
+
+[[widget]]
+name = "youtube"
+label = { en = "YouTube" }
+category = "Social"
+refresh_seconds = 60
+
+[[setting]]
+key = "base"
+kind = "text"
+label = { en = "Base currency" }
+default = "USD"
+
+[[setting]]
+key = "quote"
+kind = "text"
+label = { en = "Quote currency" }
+default = "EUR"
+
+[[setting]]
+key = "coin_id"
+kind = "text"
+label = { en = "CoinGecko coin ID" }
+default = "bitcoin"
+
+[[setting]]
+key = "currency"
+kind = "text"
+label = { en = "Price currency" }
+default = "usd"
+
+[[setting]]
+key = "latitude"
+kind = "number"
+label = { en = "Latitude" }
+optional = true
+
+[[setting]]
+key = "longitude"
+kind = "number"
+label = { en = "Longitude" }
+optional = true
+
+[[setting]]
+key = "channel_id"
+kind = "text"
+label = { en = "YouTube channel ID" }
+optional = true

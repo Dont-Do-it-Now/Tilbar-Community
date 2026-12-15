@@ -1,0 +1,9 @@
+{
+  "entry": "root",
+  "nodes": [
+    { "id": "root", "kind": "row", "children": ["title", "value", "status"] },
+    { "id": "title", "kind": "text", "props": { "text": "GitHub Activity" } },
+    { "id": "value", "kind": "caption", "props": { "text": "Live GitHub" } },
+    { "id": "status", "kind": "caption", "props": { "text": "Configured username" } }
+  ]
+}

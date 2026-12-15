@@ -1,0 +1,44 @@
+id = "weather"
+version = "0.1.0"
+type = "widget"
+sdkRange = ">=0.1.0 <0.2.0"
+license = "GPL-3.0-only"
+category = "Environment"
+entry = "weather-status"
+runtime = "wasm"
+viewFormat = "jsonc"
+previewLight = "previews/light.webp"
+previewDark = "previews/dark.webp"
+permissions = ["network.api.open-meteo.com"]
+
+[[widget]]
+name = "weather-status"
+label = { en = "Weather Status" }
+description = { en = "Current temperature and sky conditions." }
+refresh_seconds = 30
+width = 538
+height = 154
+
+[[widget]]
+name = "today-forecast"
+label = { en = "Today & Forecast" }
+description = { en = "Current weather and the next days." }
+refresh_seconds = 30
+width = 614
+height = 154
+
+[[widget]]
+name = "weather"
+label = { en = "Weather" }
+description = { en = "Current temperature and sky conditions." }
+refresh_seconds = 30
+width = 292
+height = 154
+
+[[widget]]
+name = "temperature"
+label = { en = "Temperature" }
+description = { en = "Live temperature from the configured location." }
+refresh_seconds = 30
+width = 451
+height = 154

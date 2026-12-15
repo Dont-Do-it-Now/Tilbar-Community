@@ -1,0 +1,8 @@
+# Compatibility manifest consumed by the current Tilbar extension loader.
+id = "example-widget"
+
+[[widget]]
+name = "example"
+label = { en = "Example widget" }
+category = "Other"
+refresh_seconds = 30

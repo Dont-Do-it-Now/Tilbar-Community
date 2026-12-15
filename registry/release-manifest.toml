@@ -1,0 +1,62 @@
+﻿schema = 1
+
+[[package]]
+id = "day-timeline"
+version = "0.1.0"
+path = "widgets/day-timeline"
+widget_toml_sha256 = "a7486a965be3d2d6c6f54005f20ed09dda0cee02f5cfa812b1c108dd23cd7b32"
+extension_toml_sha256 = "e6684795960b2e6e2faa2f747beb38abf882c89822d98dcb79161d48d49a186a"
+extension_wasm_sha256 = "cd071f58ffa805c14421f2ab5da0041e56ad48270865989eddc1241857af9d98"
+previews_light_webp_sha256 = "4117cda6e356961e387c0757f857f09190427a472152b81b54d59da012b7f8e6"
+previews_dark_webp_sha256 = "8629b6f5748964b6012038a5447b4ee1dae394e45327dfaf850c63117252f933"
+
+[[package]]
+id = "developer"
+version = "0.1.0"
+path = "widgets/developer"
+widget_toml_sha256 = "fba09d6bd688adc8cc904cab31d3ddc1b93bda8bb75f2ac3459387783e1beacc"
+extension_toml_sha256 = "f9f5891e2d3d7ceb3dc24bc504cdb2915a6737e916a90530809da883ce52b89c"
+extension_wasm_sha256 = "60900ab0580b888e2ddcf36e5fc42ad2157c8df93cc4795b08a14da63172a55c"
+previews_light_webp_sha256 = "4117cda6e356961e387c0757f857f09190427a472152b81b54d59da012b7f8e6"
+previews_dark_webp_sha256 = "8629b6f5748964b6012038a5447b4ee1dae394e45327dfaf850c63117252f933"
+
+[[package]]
+id = "online"
+version = "0.1.0"
+path = "widgets/online"
+widget_toml_sha256 = "77a3a7813ae3e3cc3c055f0ec2fb84a660695b3274668418e60a45263afb9c0f"
+extension_toml_sha256 = "b3120e4ec453e9e81e1b25e14cf69b46039ff222ff8318182a5d7d5507adbcf0"
+extension_wasm_sha256 = "22f73ae4d09f88b3863461bb877869c6781a80bfc6db8bf018a9cb7f7fb026da"
+previews_light_webp_sha256 = "4117cda6e356961e387c0757f857f09190427a472152b81b54d59da012b7f8e6"
+previews_dark_webp_sha256 = "8629b6f5748964b6012038a5447b4ee1dae394e45327dfaf850c63117252f933"
+
+[[package]]
+id = "productivity"
+version = "0.1.0"
+path = "widgets/productivity"
+widget_toml_sha256 = "9007bd44ab268ed0b7a02431cb11e438df1c3f527d75b931d138bacab6c0940d"
+extension_toml_sha256 = "2648968f906a52015f3116505029a055533f9c048f4bc89436adf6727e6a4ffe"
+extension_wasm_sha256 = "471b310021e0a70fc4ec7c5d314dd0bd39fa526773a4652bc9bf43dcdbb941e7"
+previews_light_webp_sha256 = "4117cda6e356961e387c0757f857f09190427a472152b81b54d59da012b7f8e6"
+previews_dark_webp_sha256 = "8629b6f5748964b6012038a5447b4ee1dae394e45327dfaf850c63117252f933"
+
+[[package]]
+id = "system-meters"
+version = "0.1.0"
+path = "widgets/system-meters"
+widget_toml_sha256 = "4a4c2e3c1e77f3acf44be2f875156921123f45b94f345510b9dbf0bed6cf01a6"
+extension_toml_sha256 = "44dc9eb371f6e3df54ed958a1bb0221f6022f1771c82896f89b5b946a6c5ba76"
+extension_wasm_sha256 = "72f77dfad320363e88fd986d724b1ec58c6ffb0ca625e415d57c76842bfa48a6"
+previews_light_webp_sha256 = "a2d2e8916f00a6ca4e77a4618d13b62a78a19e50a179f544937adbcb2332029b"
+previews_dark_webp_sha256 = "20fefacd110cace8f5c3bb716b0d835f10d8c58ff12144720be9e0b9fce7ebfb"
+
+[[package]]
+id = "weather"
+version = "0.1.0"
+path = "widgets/weather"
+widget_toml_sha256 = "6e7c71210053443baa937932d0c805e13ae19f9b0c36d0caf8d6e3b54add10c6"
+extension_toml_sha256 = "354fd24e50873b5680865262415922fe7a56d2d90577e06c423a4e93ebe6d8ed"
+extension_wasm_sha256 = "d689fc56f13767e6d202a029b3e70c41b17abeab1de6ca07c9bef200f42c1059"
+previews_light_webp_sha256 = "2c87756787ab4c26465381a17627d4f9a5783e72cb2722e7e0e3680e67da740d"
+previews_dark_webp_sha256 = "42e7491ad4522d78083b8a5207658ace116c73d8a25bd57e2b40266e757c6d24"
+

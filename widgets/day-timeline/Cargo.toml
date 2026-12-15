@@ -1,0 +1,15 @@
+[package]
+name = "tilbar-community-day-timeline"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Tilbar community widget: a live day timeline"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.63"
+
+

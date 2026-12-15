@@ -1,0 +1,44 @@
+id = "online"
+version = "0.1.0"
+type = "widget"
+sdkRange = ">=0.1.0 <0.2.0"
+license = "GPL-3.0-only"
+category = "Online"
+entry = "currency"
+runtime = "wasm"
+viewFormat = "jsonc"
+previewLight = "previews/light.webp"
+previewDark = "previews/dark.webp"
+permissions = ["network.api.frankfurter.dev", "network.api.sunrise-sunset.org", "network.api.coingecko.com", "network.www.youtube.com"]
+
+[[widget]]
+name = "currency"
+label = { en = "Currency" }
+description = { en = "Live exchange rate from the configured provider." }
+refresh_seconds = 60
+width = 550
+height = 154
+
+[[widget]]
+name = "crypto"
+label = { en = "Crypto" }
+description = { en = "Live cryptocurrency price from CoinGecko." }
+refresh_seconds = 60
+width = 552
+height = 154
+
+[[widget]]
+name = "sunrise-sunset"
+label = { en = "Sunrise & Sunset" }
+description = { en = "Live sunrise and sunset times for configured coordinates." }
+refresh_seconds = 60
+width = 468
+height = 154
+
+[[widget]]
+name = "youtube"
+label = { en = "YouTube" }
+description = { en = "The latest video from a configured public channel feed." }
+refresh_seconds = 60
+width = 436
+height = 154

@@ -1,0 +1,1 @@
+{ "type": "row", "children": [{ "type": "text", "text": "RAM 62%" }, { "type": "progress", "value": 0.62 }] }

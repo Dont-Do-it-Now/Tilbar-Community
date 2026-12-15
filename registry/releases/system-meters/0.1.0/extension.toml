@@ -1,0 +1,59 @@
+# Compatibility manifest consumed by the current Tilbar extension loader.
+id = "system-meters"
+
+[permissions]
+system = ["meters"]
+
+[[widget]]
+name = "cpu"
+label = { en = "CPU" }
+category = "System"
+refresh_seconds = 1
+
+[[widget]]
+name = "ram"
+label = { en = "RAM" }
+category = "System"
+refresh_seconds = 1
+
+[[widget]]
+name = "network"
+label = { en = "Network" }
+category = "System"
+refresh_seconds = 1
+
+[[widget]]
+name = "battery"
+label = { en = "Battery" }
+category = "System"
+refresh_seconds = 1
+
+[[widget]]
+name = "battery-core"
+label = { en = "Battery Core" }
+category = "System"
+refresh_seconds = 1
+
+[[widget]]
+name = "battery-dots"
+label = { en = "Battery Dots" }
+category = "System"
+refresh_seconds = 1
+
+[[widget]]
+name = "battery-gauge"
+label = { en = "Battery Gauge" }
+category = "System"
+refresh_seconds = 1
+
+[[widget]]
+name = "battery-ring"
+label = { en = "Battery Ring" }
+category = "System"
+refresh_seconds = 1
+
+[[widget]]
+name = "day-progress"
+label = { en = "Day Progress" }
+category = "System"
+refresh_seconds = 1

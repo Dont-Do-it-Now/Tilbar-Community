@@ -1,0 +1,17 @@
+id = "example-widget"
+version = "0.1.0"
+type = "widget"
+sdkRange = ">=0.1.0 <0.2.0"
+license = "GPL-3.0-only"
+category = "Other"
+entry = "example"
+runtime = "wasm"
+viewFormat = "jsonc"
+previewLight = "previews/light.webp"
+previewDark = "previews/dark.webp"
+permissions = []
+
+[[widget]]
+name = "example"
+label = { en = "Example widget" }
+description = { en = "A community widget created from the Tilbar template." }

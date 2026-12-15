@@ -1,0 +1,9 @@
+{
+  "entry": "root",
+  "nodes": [
+    { "id": "root", "kind": "row", "children": ["title", "value", "meter"] },
+    { "id": "title", "kind": "text", "props": { "text": "Day Progress" } },
+    { "id": "value", "kind": "caption", "props": { "text": "Live clock" } },
+    { "id": "meter", "kind": "progress", "props": { "value": 0.0 } }
+  ]
+}

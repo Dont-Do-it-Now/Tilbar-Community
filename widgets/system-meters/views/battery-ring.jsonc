@@ -1,0 +1,9 @@
+{
+  "entry": "root",
+  "nodes": [
+    { "id": "root", "kind": "row", "children": ["title", "value", "meter"] },
+    { "id": "title", "kind": "text", "props": { "text": "Battery Ring" } },
+    { "id": "value", "kind": "caption", "props": { "text": "Live meter" } },
+    { "id": "meter", "kind": "meter", "props": { "style": "ring", "value": 0.0, "label": "Battery" } }
+  ]
+}

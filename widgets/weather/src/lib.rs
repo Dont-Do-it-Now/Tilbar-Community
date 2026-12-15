@@ -1,0 +1,143 @@
+use std::cell::RefCell;
+
+use serde_json::Value;
+
+wit_bindgen::generate!({ world: "extension", path: "../../sdk/wit" });
+
+struct App {
+    pending: Option<u32>,
+    asked_at: Option<u64>,
+    answer: Option<(f64, u64, String)>,
+    forecast: Option<(f64, f64)>,
+    error: Option<String>,
+}
+
+impl App {
+    fn new() -> Self {
+        Self { pending: None, asked_at: None, answer: None, forecast: None, error: None }
+    }
+
+    fn request(&mut self, now: u64) {
+        if self.pending.is_some() || self.asked_at.is_some_and(|at| now < at + 30) { return; }
+        let Some(latitude) = setting("latitude") else { self.error = Some("Set latitude and longitude.".into()); return; };
+        let Some(longitude) = setting("longitude") else { self.error = Some("Set latitude and longitude.".into()); return; };
+        let unit = setting("unit").unwrap_or_else(|| "celsius".into());
+        let url = format!("https://api.open-meteo.com/v1/forecast?latitude={latitude}&longitude={longitude}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,weather_code&forecast_days=1&timezone=auto&temperature_unit={unit}");
+        self.asked_at = Some(now);
+        match fetch(&Request { method: "GET".into(), url, headers: Vec::new(), body: None }) {
+            Ok(id) => self.pending = Some(id), Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn finish(&mut self, id: u32, result: Result<Response, String>, now: u64) {
+        if self.pending != Some(id) { return; }
+        self.pending = None;
+        match result {
+            Ok(response) if (200..300).contains(&response.status) => {
+                let parsed = serde_json::from_str::<Value>(&response.body).ok();
+                let current = parsed.as_ref().and_then(|v| v.get("current"));
+                let temperature = current.and_then(|v| v.get("temperature_2m")).and_then(Value::as_f64);
+                let code = current.and_then(|v| v.get("weather_code")).and_then(Value::as_u64);
+                if let (Some(temperature), Some(code)) = (temperature, code) {
+                    let daily = parsed.as_ref().and_then(|v| v.get("daily"));
+                    let high = daily
+                        .and_then(|v| v.get("temperature_2m_max"))
+                        .and_then(Value::as_array)
+                        .and_then(|v| v.first())
+                        .and_then(Value::as_f64);
+                    let low = daily
+                        .and_then(|v| v.get("temperature_2m_min"))
+                        .and_then(Value::as_array)
+                        .and_then(|v| v.first())
+                        .and_then(Value::as_f64);
+                    self.answer = Some((temperature, now, sky(code).into()));
+                    self.forecast = high.zip(low);
+                    self.error = None;
+                } else { self.error = Some("Weather response is incomplete.".into()); }
+            }
+            Ok(response) => self.error = Some(format!("Weather service answered {}.", response.status)),
+            Err(error) => self.error = Some(format!("Weather unavailable: {error}")),
+        }
+    }
+
+    fn render(&self, widget: &str) -> Vec<Node> {
+        let Some((temperature, _, sky)) = &self.answer else {
+            let title = match widget {
+                "today-forecast" => "Today & Forecast",
+                "weather-status" => "Weather Status",
+                "temperature" => "Temperature",
+                _ => "Weather",
+            };
+            return vec![
+                Node { kind: NodeKind::Column, children: vec![1, 6, 7] },
+                Node { kind: NodeKind::Row, children: vec![2, 3, 4, 5] },
+                Node { kind: NodeKind::Icon("\u{e706}".into()), children: Vec::new() },
+                Node { kind: NodeKind::Text(title.into()), children: Vec::new() },
+                Node { kind: NodeKind::Spacer, children: Vec::new() },
+                Node { kind: NodeKind::Caption("--°".into()), children: Vec::new() },
+                Node { kind: NodeKind::Caption(self.error.clone().unwrap_or_else(|| "Loading weather…".into())), children: Vec::new() },
+                Node { kind: NodeKind::Progress(0.), children: Vec::new() },
+            ];
+        };
+        let unit = if setting("unit").as_deref() == Some("fahrenheit") { "°F" } else { "°C" };
+        let main = Node { kind: NodeKind::Text(format!("{temperature:.0}{unit}")), children: Vec::new() };
+        let header = Node { kind: NodeKind::Row, children: vec![3, 4, 2, 7] };
+        let title = Node {
+            kind: NodeKind::Text(match widget {
+                "today-forecast" => "Today & Forecast",
+                "weather-status" => "Weather Status",
+                "temperature" => "Temperature",
+                _ => "Weather",
+            }.into()),
+            children: Vec::new(),
+        };
+        let spacer = Node { kind: NodeKind::Spacer, children: Vec::new() };
+        let status = Node { kind: NodeKind::Caption(sky.clone()), children: Vec::new() };
+        if widget == "today-forecast" {
+            let forecast = self.forecast.map_or_else(
+                || "Forecast unavailable".to_owned(),
+                |(high, low)| format!("High {high:.0}{unit} · Low {low:.0}{unit}"),
+            );
+            vec![
+                Node { kind: NodeKind::Column, children: vec![1, 5, 6] },
+                Node { kind: NodeKind::Row, children: vec![3, 4, 2, 7] },
+                main,
+                title,
+                spacer,
+                status,
+                Node { kind: NodeKind::Caption(forecast), children: Vec::new() },
+                Node { kind: NodeKind::Icon("\u{e706}".into()), children: Vec::new() },
+            ]
+        } else {
+            vec![
+                Node { kind: NodeKind::Column, children: vec![1] },
+                header,
+                main,
+                title,
+                spacer,
+                status,
+                Node { kind: NodeKind::Spacer, children: Vec::new() },
+                Node { kind: NodeKind::Icon("\u{e706}".into()), children: Vec::new() },
+            ]
+        }
+    }
+}
+
+fn sky(code: u64) -> &'static str {
+    match code { 0 => "Clear", 1..=3 => "Cloudy", 45 | 48 => "Fog", 51..=67 | 80..=82 => "Rain", 71..=77 | 85 | 86 => "Snow", 95 | 96 | 99 => "Storm", _ => "Unknown" }
+}
+
+thread_local! { static APP: RefCell<App> = RefCell::new(App::new()); }
+
+struct Weather;
+impl Guest for Weather {
+    fn render(widget: String) -> Vec<Node> { let now = now(); APP.with_borrow_mut(|app| { app.request(now); app.render(&widget) }) }
+    fn fetched(id: u32, result: Result<Response, String>) { let now = now(); APP.with_borrow_mut(|app| app.finish(id, result, now)); }
+    fn settings_changed() { APP.with_borrow_mut(|app| { app.asked_at = None; app.answer = None; app.forecast = None; }); }
+    fn activate(_: String, _: String) {}
+    fn answer(_: String) -> Vec<Answer> { Vec::new() }
+    fn run_answer(_: String) {}
+    fn shortcut(_: String) {}
+}
+
+export!(Weather);

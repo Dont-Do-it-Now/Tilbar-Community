@@ -1,0 +1,124 @@
+id = "productivity"
+version = "0.1.0"
+type = "widget"
+sdkRange = ">=0.1.0 <0.2.0"
+license = "GPL-3.0-only"
+category = "Productivity"
+entry = "calendar"
+runtime = "wasm"
+viewFormat = "jsonc"
+previewLight = "previews/light.webp"
+previewDark = "previews/dark.webp"
+permissions = []
+
+[[widget]]
+name = "calendar"
+label = { en = "Calendar" }
+description = { en = "Current live clock for the calendar surface." }
+refresh_seconds = 1
+width = 614
+height = 154
+
+[[widget]]
+name = "flip-clock"
+label = { en = "Flip Clock" }
+description = { en = "Live time with seconds." }
+refresh_seconds = 1
+width = 386
+height = 154
+
+[[widget]]
+name = "analog-minimal"
+label = { en = "Analog Minimal" }
+description = { en = "Live minimal clock and minute progress." }
+refresh_seconds = 1
+width = 154
+height = 154
+
+[[widget]]
+name = "world-clocks"
+label = { en = "World Clocks" }
+description = { en = "Live UTC clock." }
+refresh_seconds = 1
+width = 394
+height = 154
+
+[[widget]]
+name = "hourly"
+label = { en = "Hourly" }
+description = { en = "Live hourly clock and progress." }
+refresh_seconds = 1
+width = 642
+height = 154
+
+[[widget]]
+name = "timer"
+label = { en = "Timer" }
+description = { en = "A persisted, interactive live timer." }
+refresh_seconds = 1
+width = 458
+height = 154
+
+[[widget]]
+name = "stopwatch"
+label = { en = "Stopwatch" }
+description = { en = "A persisted, interactive stopwatch." }
+refresh_seconds = 1
+width = 484
+height = 154
+
+[[widget]]
+name = "pomodoro"
+label = { en = "Pomodoro" }
+description = { en = "A persisted 25-minute focus timer." }
+refresh_seconds = 1
+width = 486
+height = 154
+
+[[widget]]
+name = "todos"
+label = { en = "Todos" }
+description = { en = "A locally persisted todo entry." }
+refresh_seconds = 1
+width = 550
+height = 154
+
+[[widget]]
+name = "notes"
+label = { en = "Notes" }
+description = { en = "A locally persisted note entry." }
+refresh_seconds = 1
+width = 550
+height = 154
+
+[[widget]]
+name = "now-playing"
+label = { en = "Now Playing" }
+description = { en = "The live Windows media session." }
+refresh_seconds = 1
+width = 720
+height = 154
+
+[[widget]]
+name = "now-playing-bar"
+label = { en = "Now Playing Bar" }
+description = { en = "A compact live Windows media session." }
+refresh_seconds = 1
+width = 744
+height = 154
+
+[[widget]]
+name = "apps"
+label = { en = "Apps" }
+description = { en = "Visible Windows applications from the live window provider." }
+refresh_seconds = 1
+width = 836
+height = 154
+
+[[widget]]
+name = "recently-opened"
+label = { en = "Recently Opened" }
+description = { en = "Recent visible windows from the live window provider." }
+refresh_seconds = 1
+width = 270
+height = 154

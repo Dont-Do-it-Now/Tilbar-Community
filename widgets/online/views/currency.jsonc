@@ -1,0 +1,9 @@
+{
+  "entry": "root",
+  "nodes": [
+    { "id": "root", "kind": "row", "children": ["title", "value", "status"] },
+    { "id": "title", "kind": "text", "props": { "text": "Currency" } },
+    { "id": "value", "kind": "caption", "props": { "text": "Live provider" } },
+    { "id": "status", "kind": "caption", "props": { "text": "Configured" } }
+  ]
+}

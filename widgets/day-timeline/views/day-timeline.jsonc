@@ -1,0 +1,40 @@
+{
+  "entry": "root",
+  "nodes": [
+    {
+      "id": "root",
+      "kind": "column",
+      "children": ["header", "progress", "axis"]
+    },
+    {
+      "id": "header",
+      "kind": "row",
+      "children": ["title", "clock", "clock-label"]
+    },
+    {
+      "id": "title",
+      "kind": "text",
+      "props": { "text": "Day Timeline" }
+    },
+    {
+      "id": "clock",
+      "kind": "spacer",
+      "props": {}
+    },
+    {
+      "id": "clock-label",
+      "kind": "caption",
+      "props": { "text": "12:34" }
+    },
+    {
+      "id": "progress",
+      "kind": "progress",
+      "props": { "value": 0.523 }
+    },
+    {
+      "id": "axis",
+      "kind": "caption",
+      "props": { "text": "00:00   06:00   12:00   18:00   24:00" }
+    }
+  ]
+}

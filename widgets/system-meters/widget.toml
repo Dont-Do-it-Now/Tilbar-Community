@@ -1,0 +1,100 @@
+id = "system-meters"
+version = "0.1.0"
+type = "widget"
+sdkRange = ">=0.1.0 <0.2.0"
+license = "GPL-3.0-only"
+category = "System"
+entry = "cpu"
+runtime = "wasm"
+viewFormat = "jsonc"
+previewLight = "previews/light.webp"
+previewDark = "previews/dark.webp"
+permissions = ["system.meters"]
+
+[[widget]]
+name = "cpu"
+label = { en = "CPU" }
+description = { en = "Current processor load." }
+refresh_seconds = 1
+width = 154
+height = 154
+
+[[widget]]
+name = "ram"
+label = { en = "RAM" }
+description = { en = "Memory currently in use." }
+refresh_seconds = 1
+width = 154
+height = 154
+
+[[widget]]
+name = "top-cpu"
+label = { en = "Top CPU" }
+description = { en = "Live processes using the most CPU." }
+refresh_seconds = 1
+width = 470
+height = 154
+
+[[widget]]
+name = "top-ram"
+label = { en = "Top RAM" }
+description = { en = "Live processes using the most memory." }
+refresh_seconds = 1
+width = 470
+height = 154
+
+[[widget]]
+name = "network"
+label = { en = "Network" }
+description = { en = "Current receive and send throughput." }
+refresh_seconds = 1
+width = 456
+height = 154
+
+[[widget]]
+name = "battery"
+label = { en = "Battery" }
+description = { en = "Current battery charge and power state." }
+refresh_seconds = 1
+width = 154
+height = 154
+
+[[widget]]
+name = "battery-core"
+label = { en = "Battery Core" }
+description = { en = "Current battery charge from the live system provider." }
+refresh_seconds = 1
+width = 154
+height = 154
+
+[[widget]]
+name = "battery-dots"
+label = { en = "Battery Dots" }
+description = { en = "Current battery charge from the live system provider." }
+refresh_seconds = 1
+width = 154
+height = 154
+
+[[widget]]
+name = "battery-gauge"
+label = { en = "Battery Gauge" }
+description = { en = "Current battery charge from the live system provider." }
+refresh_seconds = 1
+width = 154
+height = 154
+
+[[widget]]
+name = "battery-ring"
+label = { en = "Battery Ring" }
+description = { en = "Current battery charge from the live system provider." }
+refresh_seconds = 1
+width = 154
+height = 154
+
+[[widget]]
+name = "day-progress"
+label = { en = "Day Progress" }
+description = { en = "Live progress through the current day." }
+refresh_seconds = 1
+width = 520
+height = 154

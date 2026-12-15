@@ -1,0 +1,44 @@
+id = "developer"
+version = "0.1.0"
+type = "widget"
+sdkRange = ">=0.1.0 <0.2.0"
+license = "GPL-3.0-only"
+category = "Developer"
+entry = "github"
+runtime = "wasm"
+viewFormat = "jsonc"
+previewLight = "previews/light.webp"
+previewDark = "previews/dark.webp"
+permissions = ["network.api.github.com", "network.leetcode.com"]
+
+[[widget]]
+name = "github-activity"
+label = { en = "GitHub Activity" }
+description = { en = "Live public GitHub activity for a configured user." }
+refresh_seconds = 60
+width = 411
+height = 154
+
+[[widget]]
+name = "github-overview"
+label = { en = "GitHub Overview" }
+description = { en = "Live public repository and follower counts." }
+refresh_seconds = 60
+width = 436
+height = 154
+
+[[widget]]
+name = "github"
+label = { en = "GitHub" }
+description = { en = "Live public GitHub account counts." }
+refresh_seconds = 60
+width = 459
+height = 154
+
+[[widget]]
+name = "leetcode-stats"
+label = { en = "LeetCode Stats" }
+description = { en = "Live accepted submission count for a configured user." }
+refresh_seconds = 60
+width = 436
+height = 154

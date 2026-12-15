@@ -1,0 +1,9 @@
+{
+  "entry": "root",
+  "nodes": [
+    { "id": "root", "kind": "row", "children": ["title", "value", "status"] },
+    { "id": "title", "kind": "text", "props": { "text": "Now Playing" } },
+    { "id": "value", "kind": "caption", "props": { "text": "Live media" } },
+    { "id": "status", "kind": "button", "props": { "label": "Play", "action": "play" } }
+  ]
+}

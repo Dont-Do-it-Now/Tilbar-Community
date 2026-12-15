@@ -1,0 +1,88 @@
+id = "productivity"
+
+[permissions]
+system = ["media", "windows"]
+
+[[widget]]
+name = "calendar"
+label = { en = "Calendar" }
+category = "Productivity"
+refresh_seconds = 1
+
+[[widget]]
+name = "flip-clock"
+label = { en = "Flip Clock" }
+category = "Productivity"
+refresh_seconds = 1
+
+[[widget]]
+name = "analog-minimal"
+label = { en = "Analog Minimal" }
+category = "Productivity"
+refresh_seconds = 1
+
+[[widget]]
+name = "world-clocks"
+label = { en = "World Clocks" }
+category = "Productivity"
+refresh_seconds = 1
+
+[[widget]]
+name = "hourly"
+label = { en = "Hourly" }
+category = "Clocks"
+refresh_seconds = 1
+
+[[widget]]
+name = "timer"
+label = { en = "Timer" }
+category = "Productivity"
+refresh_seconds = 1
+
+[[widget]]
+name = "stopwatch"
+label = { en = "Stopwatch" }
+category = "Productivity"
+refresh_seconds = 1
+
+[[widget]]
+name = "pomodoro"
+label = { en = "Pomodoro" }
+category = "Productivity"
+refresh_seconds = 1
+
+[[widget]]
+name = "todos"
+label = { en = "Todos" }
+category = "Productivity"
+refresh_seconds = 1
+
+[[widget]]
+name = "notes"
+label = { en = "Notes" }
+category = "Productivity"
+refresh_seconds = 1
+
+[[widget]]
+name = "now-playing"
+label = { en = "Now Playing" }
+category = "Media"
+refresh_seconds = 1
+
+[[widget]]
+name = "now-playing-bar"
+label = { en = "Now Playing Bar" }
+category = "Media"
+refresh_seconds = 1
+
+[[widget]]
+name = "apps"
+label = { en = "Apps" }
+category = "System"
+refresh_seconds = 1
+
+[[widget]]
+name = "recently-opened"
+label = { en = "Recently Opened" }
+category = "System"
+refresh_seconds = 1

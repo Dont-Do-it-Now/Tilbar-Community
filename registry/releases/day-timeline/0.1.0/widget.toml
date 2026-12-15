@@ -1,0 +1,22 @@
+id = "day-timeline"
+version = "0.1.0"
+type = "widget"
+sdkRange = ">=0.1.0 <0.2.0"
+license = "GPL-3.0-only"
+category = "Productivity"
+entry = "day-timeline"
+runtime = "wasm"
+viewFormat = "jsonc"
+previewLight = "previews/light.webp"
+previewDark = "previews/dark.webp"
+# The WIT `now` import is a safe host-provided clock read and needs no
+# declared system permission.
+permissions = []
+
+[[widget]]
+name = "day-timeline"
+label = { en = "Day Timeline" }
+description = { en = "A live timeline of today's schedule." }
+refresh_seconds = 1
+width = 803
+height = 154

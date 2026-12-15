@@ -1,0 +1,34 @@
+id = "developer"
+
+[permissions]
+network = ["api.github.com", "leetcode.com"]
+
+[[widget]]
+name = "github-activity"
+label = { en = "GitHub Activity" }
+category = "Developer"
+refresh_seconds = 60
+
+[[widget]]
+name = "github-overview"
+label = { en = "GitHub Overview" }
+category = "Developer"
+refresh_seconds = 60
+
+[[widget]]
+name = "github"
+label = { en = "GitHub" }
+category = "Developer"
+refresh_seconds = 60
+
+[[widget]]
+name = "leetcode-stats"
+label = { en = "LeetCode Stats" }
+category = "Developer"
+refresh_seconds = 60
+
+[[setting]]
+key = "username"
+kind = "text"
+label = { en = "GitHub username" }
+optional = true

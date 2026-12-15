@@ -1,0 +1,8 @@
+{
+  "entry": "root",
+  "nodes": [
+    { "id": "root", "kind": "row", "children": ["title", "value"] },
+    { "id": "title", "kind": "text", "props": { "text": "Recently Opened" } },
+    { "id": "value", "kind": "caption", "props": { "text": "Live windows" } }
+  ]
+}
