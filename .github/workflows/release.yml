@@ -7,37 +7,57 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
+  validate:
+    uses: ./.github/workflows/community.yml
+
   release:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - name: Build and verify packages
+    needs: validate
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
         shell: pwsh
+    steps:
+      # The manifest hashes files as committed, so keep LF line endings.
+      - name: Keep committed line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Build packages
         run: |
-          Get-ChildItem widgets -Directory | ForEach-Object {
-            $generator = "./scripts/generate-$($_.Name)-preview.ps1"
-            if (Test-Path -LiteralPath $generator) {
-              & $generator -OutputDirectory "widgets/$($_.Name)/previews"
-            }
+          $ErrorActionPreference = 'Stop'
+          Get-ChildItem widgets -Directory | Sort-Object Name | ForEach-Object {
             ./scripts/build.ps1 -Package $_.Name
-            ./scripts/verify.ps1 -Package $_.FullName
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - name: Write immutable release manifest
-        shell: pwsh
         run: ./scripts/write-release-manifest.ps1
       - uses: sigstore/cosign-installer@v3.8.1
       - name: Sign release manifest
         run: cosign sign-blob --yes --bundle registry/release-manifest.bundle.json registry/release-manifest.toml
-      - uses: actions/upload-artifact@v4
+      - name: Verify release manifest signature for this workflow and tag
+        shell: bash
+        run: |
+          cosign verify-blob registry/release-manifest.toml \
+            --bundle registry/release-manifest.bundle.json \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      # Include the files the manifest hashes; extension.wasm is not committed.
+      - uses: actions/upload-artifact@v6
         with:
           name: community-${{ github.ref_name }}
           if-no-files-found: error
           path: |
             registry/release-manifest.toml
             registry/release-manifest.bundle.json
+            widgets/*/widget.toml
+            widgets/*/extension.toml
+            widgets/*/extension.wasm
+            widgets/*/previews/*.webp
