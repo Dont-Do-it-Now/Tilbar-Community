@@ -9,8 +9,6 @@ wit_bindgen::generate!({
 });
 
 const MINUTE: u64 = 60;
-const HOUR: u64 = 60 * MINUTE;
-const DAY: u64 = 24 * HOUR;
 
 fn text(value: impl Into<String>) -> Node {
     Node { kind: NodeKind::Text(value.into()), children: Vec::new() }
@@ -68,47 +66,17 @@ fn input(id: &str, placeholder: &str, value: String) -> Node {
     }
 }
 
-fn clock_parts() -> (u64, u64, u64) {
-    let seconds = now() % DAY;
-    (seconds / HOUR, (seconds % HOUR) / MINUTE, seconds % MINUTE)
-}
-
-fn clock_at(seconds: u64, offset_hours: i64) -> String {
-    let shifted = (seconds as i64 + offset_hours * HOUR as i64)
-        .rem_euclid(DAY as i64) as u64;
-    format!("{:02}:{:02}", shifted / HOUR, (shifted % HOUR) / MINUTE)
-}
-
-fn calendar_date() -> String {
-    // Civil date conversion for the host's UTC clock, without a fake fixed
-    // date or an additional runtime dependency.
-    let days = (now() / DAY) as i64;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = mp + if mp < 10 { 3 } else { -9 };
-    let year = year + if month <= 2 { 1 } else { 0 };
-    format!("{year:04}-{month:02}-{day:02}")
-}
+mod clock;
 
 fn clock(widget: &str) -> Vec<Node> {
-    let (hours, minutes, seconds) = clock_parts();
+    let timestamp = now();
+    let (hours, minutes, seconds) = clock::parts(timestamp);
     let value = match widget {
-        "calendar" => calendar_date(),
+        "calendar" => clock::date(timestamp),
         "flip-clock" => format!("{hours:02}:{minutes:02}:{seconds:02}"),
         "analog-minimal" => format!("{hours:02}:{minutes:02}"),
         "hourly" => format!("{hours:02}:{minutes:02}"),
-        "world-clocks" => format!(
-            "UTC {} · Tokyo {} · New York {}",
-            clock_at(seconds, 0),
-            clock_at(seconds, 9),
-            clock_at(seconds, -5),
-        ),
+        "world-clocks" => clock::world_summary(timestamp),
         _ => format!("{hours:02}:{minutes:02}"),
     };
     let minute_progress = (minutes * 60 + seconds) as f32 / 3600.;
