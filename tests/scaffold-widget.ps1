@@ -1,4 +1,4 @@
-param([switch] $BuildWasm)
+param([switch] $BuildWasm, [ValidateSet("LF", "CRLF")] [string] $LineEnding = "CRLF")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ("tilbar-scaffold-" + [guid]::NewGuid())
@@ -25,6 +25,13 @@ try {
         Copy-Item -LiteralPath "$root/scripts/$name" -Destination "$fixture/scripts/$name"
     }
     Copy-Item -LiteralPath "$root/sdk/templates/widget" -Destination "$fixture/sdk/templates/widget" -Recurse
+    # Exercise a Windows-style checkout even when the contract runs on Linux.
+    # The generated content must compare identically for either line ending.
+    foreach ($file in Get-ChildItem -LiteralPath "$fixture/sdk/templates/widget" -Recurse -File) {
+        $text = [IO.File]::ReadAllText($file.FullName).Replace("`r`n", "`n")
+        if ($LineEnding -eq "CRLF") { $text = $text.Replace("`n", "`r`n") }
+        [IO.File]::WriteAllText($file.FullName, $text)
+    }
     Copy-Item -LiteralPath "$root/sdk/wit" -Destination "$fixture/sdk/wit" -Recurse
     Get-ChildItem -LiteralPath "$root/widgets" -Directory | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination "$fixture/widgets/$($_.Name)" -Recurse
@@ -48,12 +55,12 @@ try {
     $package = "$fixture/widgets/example-other"
     Test-Case 'inserted identifiers and label are not replaced a second time' {
         $manifest = Get-Content -Raw -LiteralPath "$package/widget.toml"
-        if ($manifest -cnotmatch '(?m)^id = "example-other"$' -or
-            $manifest -cnotmatch '(?m)^entry = "example-other"$' -or
-            $manifest -cnotmatch 'label = \{ en = "Other example 예시" \}' -or
-            $manifest -cnotmatch '(?m)^category = "Other examples"$') { throw 'manifest placeholders changed inserted values' }
+        if ($manifest -cnotmatch '(?m)^id = "example-other"\r?$' -or
+            $manifest -cnotmatch '(?m)^entry = "example-other"\r?$' -or
+            $manifest -cnotmatch '(?m)^label = \{ en = "Other example 예시" \}\r?$' -or
+            $manifest -cnotmatch '(?m)^category = "Other examples"\r?$') { throw 'manifest placeholders changed inserted values' }
         $crate = Get-Content -Raw -LiteralPath "$package/Cargo.toml"
-        if ($crate -cnotmatch '(?m)^name = "tilbar-community-example-other"$') { throw 'crate name differs' }
+        if ($crate -cnotmatch '(?m)^name = "tilbar-community-example-other"\r?$') { throw 'crate name differs' }
     }
     Test-Case 'fallback view name and content match declared widget' {
         $path = "$package/views/example-other.jsonc"
