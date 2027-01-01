@@ -42,6 +42,8 @@ jobs:
           }
       - name: Verify package rejection contracts
         run: ./tests/verify-package.ps1
+      - name: Verify registry generation contracts
+        run: ./tests/verify-registry.ps1
       - name: Build and verify a newly scaffolded package
         run: ./tests/scaffold-widget.ps1 -BuildWasm
       - name: Build and verify every package
