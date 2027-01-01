@@ -59,6 +59,46 @@ try {
         Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('id = "day-timeline"', 'id = "Day-Timeline"'))
         Assert-Rejected 'lowercase letters'
     }
+    Test-Case 'reject preview path that is not part of release artifacts' {
+        $path = Join-Path $package 'widget.toml'
+        Copy-Item -LiteralPath (Join-Path $package 'previews/light.webp') -Destination (Join-Path $package 'previews/alternate.webp')
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('previews/light.webp', 'previews/alternate.webp'))
+        Assert-Rejected 'release preview path'
+    }
+    Test-Case 'reject entry that does not identify a declared widget' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('entry = "day-timeline"', 'entry = "not-declared"'))
+        Assert-Rejected 'entry must identify'
+    }
+    Test-Case 'reject preview directory linked outside package' {
+        $inside = Join-Path $package 'previews'
+        $outside = Join-Path $fixtureRoot 'external-previews'
+        Move-Item -LiteralPath $inside -Destination $outside
+        try {
+            $kind = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+            New-Item -ItemType $kind -Path $inside -Target $outside | Out-Null
+            Assert-Rejected 'linked package path'
+        } finally {
+            if (Test-Path -LiteralPath $inside) { [IO.Directory]::Delete($inside) }
+            Remove-Item -LiteralPath $outside -Recurse -Force
+        }
+    }
+    Test-Case 'reject missing view for TOML package' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('viewFormat = "jsonc"', 'viewFormat = "toml"'))
+        Assert-Rejected 'required package file is missing'
+    }
+    Test-Case 'valid TOML view declaration and local file' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('viewFormat = "jsonc"', 'viewFormat = "toml"'))
+        Set-Content -LiteralPath (Join-Path $package 'views/day-timeline.toml') -Value 'type = "text"'
+        & $script -Package $package | Out-Null
+    }
+    Test-Case 'reject unsupported view format' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('viewFormat = "jsonc"', 'viewFormat = "unrecognized"'))
+        Assert-Rejected 'unsupported viewFormat'
+    }
     if ($failures.Count) { throw "$($failures.Count) acceptance case(s) failed" }
 } finally {
     if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
