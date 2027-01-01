@@ -45,7 +45,10 @@ use a release-safe semantic version, and explicitly declare the root
 permission lists use single-line quoted identifiers. The entry must name a declared widget and each declared
 JSONC/TOML view must exist with the matching extension. Preview paths must be
 `previews/light.webp` and `previews/dark.webp`, the exact files hashed by the
-release manifest and registry. Linked artifact paths (symbolic links or
+release manifest and registry. Each preview must be a single 803×154 WebP
+image, with matching RIFF container length and no trailing bytes. CI checks
+the committed previews that the release job hashes before testing optional
+preview regeneration. Linked artifact paths (symbolic links or
 Windows junctions) are rejected. These checks do not validate the entire
 Wasm module, full TOML/view syntax, permission enforcement, or Tilbar runtime. Run the offline rejection tests with
 `pwsh ./tests/verify-package.ps1`.

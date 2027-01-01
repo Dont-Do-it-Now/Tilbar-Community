@@ -46,11 +46,14 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           Get-ChildItem widgets -Directory | Sort-Object Name | ForEach-Object {
+            ./scripts/build.ps1 -Package $_.Name
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            # Validate committed images first: the release job hashes these
+            # exact files, not the regenerated preview in this separate job.
+            ./scripts/verify.ps1 -Package $_.FullName
             $generator = "./scripts/generate-$($_.Name)-preview.ps1"
             if (Test-Path -LiteralPath $generator) {
               & $generator -OutputDirectory "widgets/$($_.Name)/previews"
+              ./scripts/verify.ps1 -Package $_.FullName
             }
-            ./scripts/build.ps1 -Package $_.Name
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            ./scripts/verify.ps1 -Package $_.FullName
           }

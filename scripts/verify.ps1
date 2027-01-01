@@ -143,9 +143,28 @@ if ([string]::IsNullOrWhiteSpace($magick)) {
     throw "ImageMagick `magick` command is required to verify preview dimensions"
 }
 foreach ($preview in @($lightPath, $darkPath)) {
-    $geometry = (& $magick identify -format "%wx%h" $preview).Trim()
-    if ($geometry -ne '803x154') {
-        throw "preview must be 803x154: $preview is $geometry"
+    # Validate the declared container before asking ImageMagick to decode it.
+    # A file extension or matching dimensions alone do not make it a WebP.
+    $stream = [IO.File]::OpenRead($preview)
+    try {
+        if ($stream.Length -lt 12) { throw "invalid WebP container: $preview" }
+        $reader = [IO.BinaryReader]::new($stream)
+        $riff = [Text.Encoding]::ASCII.GetString($reader.ReadBytes(4))
+        $declaredSize = $reader.ReadUInt32()
+        $format = [Text.Encoding]::ASCII.GetString($reader.ReadBytes(4))
+        if ($riff -cne 'RIFF' -or $format -cne 'WEBP') {
+            throw "invalid WebP container: $preview"
+        }
+        if ($stream.Length -ne ([long]$declaredSize + 8)) {
+            throw "WebP container size does not match file length: $preview"
+        }
+    } finally {
+        $stream.Dispose()
+    }
+    # Force the WebP decoder and require one frame with the gallery dimensions.
+    $geometry = @(& $magick identify -format "%m %wx%h\n" "webp:$preview")
+    if ($LASTEXITCODE -ne 0 -or $geometry.Count -ne 1 -or $geometry[0].Trim() -cne 'WEBP 803x154') {
+        throw "preview must be a single 803x154 WebP image: $preview"
     }
 }
 

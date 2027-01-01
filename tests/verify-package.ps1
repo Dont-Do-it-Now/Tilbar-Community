@@ -141,6 +141,30 @@ try {
         Set-Content -LiteralPath $path -Value $manifest
         & $script -Package $package | Out-Null
     }
+    Test-Case 'reject PNG disguised as WebP at expected dimensions' {
+        $path = Join-Path $package 'previews/light.webp'
+        & magick -size 803x154 xc:blue "png:$path"
+        if ($LASTEXITCODE) { throw "cannot make synthetic PNG fixture" }
+        Assert-Rejected 'WebP container'
+    }
+    Test-Case 'reject trailing bytes after the declared WebP container' {
+        $path = Join-Path $package 'previews/dark.webp'
+        $bytes = [IO.File]::ReadAllBytes($path)
+        [IO.File]::WriteAllBytes($path, [byte[]]($bytes + [byte[]](1,2,3,4)))
+        Assert-Rejected 'WebP container size'
+    }
+    Test-Case 'reject WebP with incorrect dimensions' {
+        $path = Join-Path $package 'previews/light.webp'
+        & magick -size 803x155 xc:blue "webp:$path"
+        if ($LASTEXITCODE) { throw "cannot make synthetic WebP fixture" }
+        Assert-Rejected '803x154'
+    }
+    Test-Case 'reject animated WebP preview with multiple frames' {
+        $path = Join-Path $package 'previews/light.webp'
+        & magick -delay 10 -size 803x154 xc:blue xc:red -loop 0 "webp:$path"
+        if ($LASTEXITCODE) { throw "cannot make synthetic animated WebP fixture" }
+        Assert-Rejected '803x154'
+    }
     if ($failures.Count) { throw "$($failures.Count) acceptance case(s) failed" }
 } finally {
     if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
