@@ -110,7 +110,9 @@ function Get-WidgetNames([string] $Text, [string] $Label) {
     $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $blocks = [regex]::Matches($Text, '(?ms)^[ \t]*\[\[widget\]\][ \t]*(?:#[^\r\n]*)?\r?\n(.*?)(?=^[ \t]*\[|\z)')
     foreach ($block in $blocks) {
-        $name = [regex]::Match($block.Groups[1].Value, '(?m)^[ \t]*name[ \t]*=[ \t]*"([a-z0-9-]+)"[ \t]*(?:#[^\r\n]*)?\r?$').Groups[1].Value
+        $nameFields = [regex]::Matches($block.Groups[1].Value, '(?m)^[ \t]*name[ \t]*=[ \t]*([^\r\n]*)')
+        if ($nameFields.Count -ne 1) { throw "invalid widget name in $Label (expected exactly one name field)" }
+        $name = [regex]::Match($nameFields[0].Groups[1].Value, '^"([a-z0-9-]+)"[ \t]*(?:#[^\r\n]*)?$').Groups[1].Value
         if (-not $name) { throw "invalid widget name in $Label" }
         if (-not $names.Add($name)) { throw "duplicate widget declaration in ${Label}: $name" }
     }
@@ -130,7 +132,14 @@ foreach ($widgetName in $widgetNames) {
 }
 $extensionPath = Get-PackageFile 'extension.toml' 'extension.toml'
 $extensionManifest = Get-Content -Raw -LiteralPath $extensionPath
-$extensionId = [regex]::Match($extensionManifest, '(?m)^\s*id\s*=\s*"([a-z0-9-]+)"').Groups[1].Value
+# The loader's package ID belongs in the root table. A name inside a
+# widget table or a duplicate root key cannot establish package identity.
+$extensionRoot = [regex]::new('(?m)^[ \t]*\[').Split($extensionManifest, 2)[0]
+$extensionIds = [regex]::Matches($extensionRoot, '(?m)^[ \t]*id[ \t]*=[ \t]*([^\r\n]*)')
+if ($extensionIds.Count -ne 1) { throw "extension.toml must declare exactly one root id" }
+$extensionIdMatch = [regex]::Match($extensionIds[0].Groups[1].Value, '^"([a-z0-9-]+)"[ \t]*(?:#[^\r\n]*)?$')
+if (-not $extensionIdMatch.Success) { throw "extension.toml root id must be a plain quoted widget ID" }
+$extensionId = $extensionIdMatch.Groups[1].Value
 if ($extensionId -cne $id) {
     throw "extension.toml id does not match widget.toml: $extensionId"
 }

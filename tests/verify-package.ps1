@@ -54,6 +54,33 @@ try {
         Add-Content -LiteralPath $path -Value "`n[[widget]]`nname = `"day-timeline`""
         Assert-Rejected 'duplicate widget'
     }
+    Test-Case 'reject compatibility id supplied only inside widget table' {
+        $path = Join-Path $package 'extension.toml'
+        $manifest = (Get-Content -Raw -LiteralPath $path).Replace('id = "day-timeline"', '')
+        Set-Content -LiteralPath $path -Value ($manifest + "`nid = `"day-timeline`"")
+        Assert-Rejected 'extension.toml.*root id'
+    }
+    Test-Case 'reject duplicate compatibility root id' {
+        $path = Join-Path $package 'extension.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('id = "day-timeline"', "id = `"day-timeline`"`nid = `"invalid`""))
+        Assert-Rejected 'extension.toml.*root id'
+    }
+    Test-Case 'reject trailing invalid syntax on compatibility root id' {
+        $path = Join-Path $package 'extension.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('id = "day-timeline"', 'id = "day-timeline" invalid'))
+        Assert-Rejected 'extension.toml.*root id'
+    }
+    Test-Case 'reject duplicate name fields inside a widget table' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('name = "day-timeline"', "name = `"day-timeline`"`nname = `"bad`""))
+        Assert-Rejected 'invalid widget name'
+    }
+    Test-Case 'accept comments on compatibility id and widget name' {
+        $path = Join-Path $package 'extension.toml'
+        $manifest = (Get-Content -Raw -LiteralPath $path).Replace('id = "day-timeline"', 'id = "day-timeline" # comment').Replace('name = "day-timeline"', 'name = "day-timeline" # comment')
+        Set-Content -LiteralPath $path -Value $manifest
+        & $script -Package $package | Out-Null
+    }
     Test-Case 'reject invalid package id' {
         $path = Join-Path $package 'widget.toml'
         Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('id = "day-timeline"', 'id = "Day-Timeline"'))
