@@ -66,8 +66,9 @@ impl App {
     }
 
     fn finish(&mut self, id: u32, result: Result<Response, String>) {
-        let Some((pending, widget)) = self.pending.take() else { return; };
-        if pending != id { return; }
+        // A late response must not consume the current request.
+        if self.pending.as_ref().is_none_or(|(pending, _)| *pending != id) { return; }
+        let Some((_, widget)) = self.pending.take() else { return; };
         match result {
             Ok(response) if (200..300).contains(&response.status) => {
                 let parsed = serde_json::from_str::<Value>(&response.body).ok();
@@ -140,7 +141,7 @@ impl Guest for Developer {
         APP.with_borrow_mut(|app| { app.request(name, now()); app.render(name) })
     }
     fn fetched(id: u32, result: Result<Response, String>) { APP.with_borrow_mut(|app| app.finish(id, result)); }
-    fn settings_changed() { APP.with_borrow_mut(|app| { app.asked_at = None; app.value = None; }); }
+    fn settings_changed() { APP.with_borrow_mut(|app| { *app = App::new(); }); }
     fn activate(_: String, _: String) {}
     fn answer(_: String) -> Vec<Answer> { Vec::new() }
     fn run_answer(_: String) {}
@@ -148,3 +149,26 @@ impl Guest for Developer {
 }
 
 export!(Developer);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_change_and_stale_callback_do_not_discard_new_request() {
+        APP.with_borrow_mut(|app| {
+            *app = App::new();
+            app.pending = Some((1, "github".into()));
+        });
+        Developer::settings_changed();
+        APP.with_borrow_mut(|app| {
+            assert!(app.pending.is_none());
+            app.pending = Some((2, "github".into()));
+            app.finish(1, Err("Old settings".into()));
+            assert_eq!(app.pending.as_ref().map(|p| p.0), Some(2));
+            app.finish(2, Err("Current settings".into()));
+            assert!(app.pending.is_none());
+            assert!(app.error.as_ref().unwrap().contains("Current settings"));
+        });
+    }
+}

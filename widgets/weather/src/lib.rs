@@ -133,7 +133,7 @@ struct Weather;
 impl Guest for Weather {
     fn render(widget: String) -> Vec<Node> { let now = now(); APP.with_borrow_mut(|app| { app.request(now); app.render(&widget) }) }
     fn fetched(id: u32, result: Result<Response, String>) { let now = now(); APP.with_borrow_mut(|app| app.finish(id, result, now)); }
-    fn settings_changed() { APP.with_borrow_mut(|app| { app.asked_at = None; app.answer = None; app.forecast = None; }); }
+    fn settings_changed() { APP.with_borrow_mut(|app| { *app = App::new(); }); }
     fn activate(_: String, _: String) {}
     fn answer(_: String) -> Vec<Answer> { Vec::new() }
     fn run_answer(_: String) {}
@@ -141,3 +141,29 @@ impl Guest for Weather {
 }
 
 export!(Weather);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_change_invalidates_inflight_weather_response() {
+        APP.with_borrow_mut(|app| {
+            *app = App::new();
+            app.pending = Some(1);
+            app.asked_at = Some(10);
+            app.error = Some("Old provider error".into());
+        });
+        Weather::settings_changed();
+        APP.with_borrow_mut(|app| {
+            assert!(app.pending.is_none());
+            assert!(app.error.is_none());
+            app.pending = Some(2);
+            app.finish(1, Ok(Response { status: 200, body: r#"{"current":{"temperature_2m":25,"weather_code":0}}"#.into() }), 20);
+            assert_eq!(app.pending, Some(2));
+            assert!(app.answer.is_none());
+            app.finish(2, Ok(Response { status: 200, body: r#"{"current":{"temperature_2m":10,"weather_code":0}}"#.into() }), 21);
+            assert_eq!(app.answer.as_ref().map(|a| a.0), Some(10.0));
+        });
+    }
+}

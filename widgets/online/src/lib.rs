@@ -110,8 +110,9 @@ impl App {
     }
 
     fn finish(&mut self, id: u32, result: Result<Response, String>, now: u64) {
-        let Some((pending, widget)) = self.pending.take() else { return; };
-        if pending != id { return; }
+        // A late response must not consume the current request.
+        if self.pending.as_ref().is_none_or(|(pending, _)| *pending != id) { return; }
+        let Some((_, widget)) = self.pending.take() else { return; };
         if let Some(symbol) = widget.strip_prefix("stock-watchlist:") {
             self.finish_stock(symbol, result);
             if !self.stock_queue.is_empty() && self.errors.get("stock-watchlist").is_none() {
@@ -292,7 +293,7 @@ impl Guest for Online {
         APP.with_borrow_mut(|app| app.finish(id, result, now()));
     }
 
-    fn settings_changed() { APP.with_borrow_mut(|app| { app.asked_at.clear(); app.values.clear(); app.errors.clear(); app.stock_queue.clear(); app.stock_values.clear(); }); }
+    fn settings_changed() { APP.with_borrow_mut(|app| { *app = App::new(); }); }
     fn activate(_: String, _: String) {}
     fn answer(_: String) -> Vec<Answer> { Vec::new() }
     fn run_answer(_: String) {}
@@ -300,3 +301,26 @@ impl Guest for Online {
 }
 
 export!(Online);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_change_and_stale_callback_do_not_discard_new_request() {
+        APP.with_borrow_mut(|app| {
+            *app = App::new();
+            app.pending = Some((1, "currency".into()));
+        });
+        Online::settings_changed();
+        APP.with_borrow_mut(|app| {
+            assert!(app.pending.is_none());
+            app.pending = Some((2, "currency".into()));
+            app.finish(1, Err("Old settings".into()), 21);
+            assert_eq!(app.pending.as_ref().map(|p| p.0), Some(2));
+            app.finish(2, Err("Current settings".into()), 21);
+            assert!(app.pending.is_none());
+            assert!(app.errors.get("currency").unwrap().contains("Current settings"));
+        });
+    }
+}
