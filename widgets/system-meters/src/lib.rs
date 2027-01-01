@@ -123,19 +123,35 @@ fn render_meter(title: &str, glyph: &str, value: f32, detail: String) -> Vec<Nod
     ]
 }
 
+/// Keep only the three visible rows in stable descending order. Equal
+/// readings retain host order, just as the previous stable full sort did.
+fn top_processes(processes: Vec<ProcessUsage>, by_cpu: bool) -> [Option<ProcessUsage>; 3] {
+    let mut top: [Option<ProcessUsage>; 3] = [None, None, None];
+    for process in processes {
+        let rank = top.iter().position(|current| {
+            current.as_ref().is_none_or(|current| {
+                if by_cpu {
+                    process.cpu.total_cmp(&current.cpu).is_gt()
+                } else {
+                    process.memory > current.memory
+                }
+            })
+        });
+        if let Some(rank) = rank {
+            let mut incoming = Some(process);
+            for slot in &mut top[rank..] {
+                std::mem::swap(slot, &mut incoming);
+            }
+        }
+    }
+    top
+}
+
 fn render_processes(title: &str, glyph: &str, by_cpu: bool) -> Vec<Node> {
     let mut nodes = vec![column(Vec::new()), row(vec![2, 3, 4]), icon(glyph), text(title.to_owned()), spacer()];
     let mut children = vec![1];
-    let mut processes = match system_processes() {
-        Ok(processes) => processes,
-        Err(_) => Vec::new(),
-    };
-    if by_cpu {
-        processes.sort_by(|left, right| right.cpu.total_cmp(&left.cpu));
-    } else {
-        processes.sort_by_key(|process| std::cmp::Reverse(process.memory));
-    }
-    for process in processes.into_iter().take(3) {
+    let processes = system_processes().unwrap_or_default();
+    for process in top_processes(processes, by_cpu).into_iter().flatten() {
         let start = nodes.len() as u32;
         let detail = if by_cpu {
             format!("{:.0}%", process.cpu * 100.)
@@ -164,6 +180,14 @@ struct SystemMeters;
 impl Guest for SystemMeters {
     fn render(widget: String) -> Vec<Node> {
         let name = widget.rsplit('.').next().unwrap_or(widget.as_str());
+        // These widgets have independent data sources. Do not hide them
+        // when the CPU/memory/network snapshot is temporarily unavailable.
+        match name {
+            "top-cpu" => return render_processes("Top CPU", "\u{e9d9}", true),
+            "top-ram" => return render_processes("Top RAM", "\u{e950}", false),
+            "day-progress" => return day_progress(),
+            _ => {}
+        }
         let Ok(meters) = system_meters() else {
             return render_meter(name, "\u{e9d9}", 0., "Meter unavailable".to_owned());
         };
@@ -179,8 +203,6 @@ impl Guest for SystemMeters {
                 let total_gb = meters.memory_total as f64 / 1_073_741_824.;
                 render_meter("RAM", "\u{e950}", value, format!("{used_gb:.1} / {total_gb:.1} GB"))
             }
-            "top-cpu" => render_processes("Top CPU", "\u{e9d9}", true),
-            "top-ram" => render_processes("Top RAM", "\u{e950}", false),
             "network" => {
                 let received = meters.received.unwrap_or_default().max(0.) / 1_048_576.;
                 let sent = meters.sent.unwrap_or_default().max(0.) / 1_048_576.;
@@ -191,7 +213,6 @@ impl Guest for SystemMeters {
             "battery-dots" => battery_variant("Battery Dots", "\u{e83f}", meters.battery),
             "battery-gauge" => battery_variant("Battery Gauge", "\u{e83f}", meters.battery),
             "battery-ring" => battery_variant("Battery Ring", "\u{e83f}", meters.battery),
-            "day-progress" => day_progress(),
             _ => render_meter(name, "\u{e9d9}", 0., "Unknown meter".to_owned()),
         }
     }
@@ -205,3 +226,36 @@ impl Guest for SystemMeters {
 }
 
 export!(SystemMeters);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn top_rows_match_stable_sort() {
+        for count in [0, 1, 2, 3, 4, 127, 4096] {
+            for by_cpu in [false, true] {
+                let fixture = || (0..count).map(|i| ProcessUsage {
+                    name: format!("process-{i}"),
+                    cpu: match i {
+                        1 | 3 => f32::NAN,
+                        2 => f32::INFINITY,
+                        _ => ((i * 197 + 3) % 127) as f32 / 127.,
+                    },
+                    memory: ((i * 17) % 31) as u64,
+                }).collect::<Vec<_>>();
+                let mut expected = fixture();
+                if by_cpu {
+                    expected.sort_by(|a,b| b.cpu.total_cmp(&a.cpu));
+                } else {
+                    expected.sort_by_key(|p| std::cmp::Reverse(p.memory));
+                }
+                let actual = top_processes(fixture(), by_cpu);
+                assert_eq!(
+                    actual.into_iter().flatten().map(|p| p.name).collect::<Vec<_>>(),
+                    expected.into_iter().take(3).map(|p| p.name).collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+}
