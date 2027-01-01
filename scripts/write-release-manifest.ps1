@@ -11,10 +11,14 @@ $lines.Add("")
 
 Get-ChildItem -LiteralPath (Join-Path $root "widgets") -Directory | Sort-Object Name | ForEach-Object {
     $packagePath = $_.FullName
+    # Match registry generation: do not write integrity metadata for
+    # unverified files, mismatched IDs, unsafe paths or corrupt artifacts.
+    & (Join-Path $PSScriptRoot 'verify.ps1') -Package $packagePath | Out-Null
     $manifestPath = Join-Path $packagePath "widget.toml"
     $manifest = Get-Content -Raw -LiteralPath $manifestPath
-    $id = [regex]::Match($manifest, '(?m)^\s*id\s*=\s*"([a-z0-9-]+)"').Groups[1].Value
-    $version = [regex]::Match($manifest, '(?m)^\s*version\s*=\s*"([^"]+)"').Groups[1].Value
+    $rootManifest = [regex]::new('(?m)^[ \t]*\[').Split($manifest, 2)[0]
+    $id = [regex]::Match($rootManifest, '(?m)^\s*id\s*=\s*"([a-z0-9-]+)"').Groups[1].Value
+    $version = [regex]::Match($rootManifest, '(?m)^\s*version\s*=\s*"([^"]+)"').Groups[1].Value
     if ([string]::IsNullOrWhiteSpace($id) -or [string]::IsNullOrWhiteSpace($version)) {
         throw "widget.toml has no id/version: $manifestPath"
     }

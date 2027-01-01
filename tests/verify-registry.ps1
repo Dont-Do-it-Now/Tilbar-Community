@@ -27,7 +27,7 @@ function Test-Case([string] $Name, [scriptblock] $Test) {
 }
 try {
     New-Item -ItemType Directory -Force -Path "$fixture/scripts", "$fixture/widgets" | Out-Null
-    foreach ($name in @('write-registry-entry.ps1','verify.ps1')) {
+    foreach ($name in @('write-registry-entry.ps1','write-release-manifest.ps1','verify.ps1')) {
         Copy-Item -LiteralPath "$root/scripts/$name" -Destination "$fixture/scripts/$name"
     }
     Test-Case 'valid registry includes actual content hash' {
@@ -80,6 +80,21 @@ height = 154
         Write-Entry | Out-Null
         $text = Get-Content -Raw -LiteralPath $output
         if ($text -notmatch 'id = "day-timeline"') { throw 'widget missing' }
+    }
+    Test-Case 'release manifest hashes only validated artifacts' {
+        & "$fixture/scripts/write-release-manifest.ps1" -Output 'registry/entry.toml' | Out-Null
+        $hash = (Get-FileHash -LiteralPath "$package/extension.wasm" -Algorithm SHA256).Hash.ToLowerInvariant()
+        $text = Get-Content -Raw -LiteralPath $output
+        if ($text -notmatch [regex]::Escape("extension_wasm_sha256 = `"$hash`"")) { throw 'release manifest Wasm hash differs' }
+    }
+    Test-Case 'release manifest rejects corrupt package before writing output' {
+        [IO.File]::WriteAllBytes("$package/extension.wasm", [byte[]](1,2,3,4,5,6,7,8))
+        Assert-Rejected { & "$fixture/scripts/write-release-manifest.ps1" -Output 'registry/entry.toml' } 'WebAssembly'
+    }
+    Test-Case 'release manifest rejects ID mismatched with package path' {
+        $path = "$package/widget.toml"
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('id = "day-timeline"', 'id = "different-package"'))
+        Assert-Rejected { & "$fixture/scripts/write-release-manifest.ps1" -Output 'registry/entry.toml' } 'id does not match'
     }
     if ($failures.Count) { throw "$($failures.Count) registry contract(s) failed" }
 } finally {
