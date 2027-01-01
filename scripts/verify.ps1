@@ -41,16 +41,39 @@ if (-not $packageItem.PSIsContainer -or ($packageItem.Attributes -band [IO.FileA
 $manifestPath = Get-PackageFile 'widget.toml' 'widget.toml'
 
 $manifest = Get-Content -Raw -LiteralPath $manifestPath
-foreach ($required in @('id =', 'version =', 'type =', 'sdkRange =', 'license =', 'category =', 'entry =', 'runtime = "wasm"', 'viewFormat =')) {
-    if ($manifest -notmatch [regex]::Escape($required)) {
-        throw "required manifest field is missing: $required"
-    }
+# Registry metadata uses the template's single-line TOML fields. Restrict
+# these checks to the root, rather than accepting comments or widget fields.
+# This is a contract check, not a general-purpose TOML parser.
+$rootManifest = [regex]::new('(?m)^[ \t]*\[').Split($manifest, 2)[0]
+function Get-RootField([string] $Name) {
+    $pattern = '(?m)^[ \t]*' + [regex]::Escape($Name) + '[ \t]*=[ \t]*([^\r\n]*)'
+    $matches = [regex]::Matches($rootManifest, $pattern)
+    if ($matches.Count -eq 0) { throw "required manifest field is missing: $Name" }
+    if ($matches.Count -ne 1) { throw "duplicate manifest field: $Name" }
+    return $matches[0].Groups[1].Value
 }
-
-$value = {
-    param([string] $Name)
-    $pattern = '(?m)^\s*' + [regex]::Escape($Name) + '\s*=\s*"([^"]+)"'
-    [regex]::Match($manifest, $pattern).Groups[1].Value
+$rootFields = @{}
+foreach ($required in @('id', 'version', 'type', 'sdkRange', 'license', 'category', 'entry', 'runtime', 'viewFormat', 'previewLight', 'previewDark')) {
+    $raw = Get-RootField $required
+    $parsed = [regex]::Match($raw, '^"([^"\\\r\n]+)"[ \t]*(?:#.*)?$')
+    if (-not $parsed.Success -or [string]::IsNullOrWhiteSpace($parsed.Groups[1].Value)) {
+        throw "manifest field must be a nonempty plain quoted string: $required"
+    }
+    $rootFields[$required] = $parsed.Groups[1].Value
+}
+$value = { param([string] $Name) $rootFields[$Name] }
+if ((& $value 'runtime') -cne 'wasm') { throw "runtime must be wasm" }
+if ((& $value 'type') -cne 'widget') { throw "type must be widget" }
+# Version becomes an immutable release URL segment. Accept semantic version
+# core and optional prerelease/build identifiers, not arbitrary paths.
+if ((& $value 'version') -cnotmatch '^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$') {
+    throw "version must be a release-safe semantic version"
+}
+# Explicitly require even an empty permission list. Permission identifiers
+# are not granted or executed by the verifier.
+$permissions = Get-RootField 'permissions'
+if ($permissions -notmatch '^\[[ \t]*(?:"[^"\\\r\n]+"[ \t]*(?:,[ \t]*"[^"\\\r\n]+"[ \t]*)*,?[ \t]*)?\][ \t]*(?:#.*)?$') {
+    throw "permissions must be an array of plain quoted strings"
 }
 
 $id = & $value 'id'

@@ -38,12 +38,16 @@ pwsh ./scripts/verify.ps1 -Package ./widgets/<widget-id>
 The package must include its WASM component, compatibility manifest, declared
 view source, and deterministic light/dark previews. The verifier also checks
 the core WebAssembly v1 header and requires unique, matching widget names
-in both manifests. The entry must name a declared widget and each declared
+in both manifests. Keep the template’s required package metadata as unique,
+plain single-line quoted root fields (not comments or widget table fields),
+use a release-safe semantic version, and explicitly declare the root
+`permissions = []` list even when no capabilities are required. Nonempty
+permission lists use single-line quoted identifiers. The entry must name a declared widget and each declared
 JSONC/TOML view must exist with the matching extension. Preview paths must be
 `previews/light.webp` and `previews/dark.webp`, the exact files hashed by the
 release manifest and registry. Linked artifact paths (symbolic links or
 Windows junctions) are rejected. These checks do not validate the entire
-Wasm module, view syntax, or Tilbar runtime. Run the offline rejection tests with
+Wasm module, full TOML/view syntax, permission enforcement, or Tilbar runtime. Run the offline rejection tests with
 `pwsh ./tests/verify-package.ps1`.
 
 Day Timeline previews can be regenerated with:

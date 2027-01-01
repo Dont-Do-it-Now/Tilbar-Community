@@ -99,6 +99,48 @@ try {
         Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('viewFormat = "jsonc"', 'viewFormat = "unrecognized"'))
         Assert-Rejected 'unsupported viewFormat'
     }
+    Test-Case 'reject comment-only required root metadata' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('license =', '# license ='))
+        Assert-Rejected 'required manifest field.*license'
+    }
+    Test-Case 'reject declared runtime that differs from comment' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('runtime = "wasm"', "# runtime = `"wasm`"`nruntime = `"native`""))
+        Assert-Rejected 'runtime must be wasm'
+    }
+    Test-Case 'reject duplicated root version' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('version = "0.1.0"', "version = `"0.1.0`"`nversion = `"0.2.0`""))
+        Assert-Rejected 'duplicate manifest field.*version'
+    }
+    Test-Case 'reject metadata supplied only inside widget table' {
+        $path = Join-Path $package 'widget.toml'
+        $manifest = (Get-Content -Raw -LiteralPath $path).Replace('version = "0.1.0"', '')
+        Set-Content -LiteralPath $path -Value ($manifest + "`nversion = `"0.1.0`"")
+        Assert-Rejected 'required manifest field.*version'
+    }
+    Test-Case 'reject missing explicit permissions' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('permissions = []', '# permissions = []'))
+        Assert-Rejected 'required manifest field.*permissions'
+    }
+    Test-Case 'reject non-array permissions' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('permissions = []', 'permissions = "none"'))
+        Assert-Rejected 'permissions must be an array'
+    }
+    Test-Case 'reject release version containing path separators' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('version = "0.1.0"', 'version = "../0.1.0"'))
+        Assert-Rejected 'version must be'
+    }
+    Test-Case 'accept inline comments and declared permissions' {
+        $path = Join-Path $package 'widget.toml'
+        $manifest = (Get-Content -Raw -LiteralPath $path).Replace('version = "0.1.0"', 'version = "0.1.0-beta.1+build.2" # test').Replace('permissions = []', 'permissions = ["system.meters", "network.example.test"] # test')
+        Set-Content -LiteralPath $path -Value $manifest
+        & $script -Package $package | Out-Null
+    }
     if ($failures.Count) { throw "$($failures.Count) acceptance case(s) failed" }
 } finally {
     if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
