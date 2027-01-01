@@ -9,7 +9,12 @@ pwsh ./scripts/new-widget.ps1 -WidgetId focus-timer -WidgetName "Focus Timer" -C
 ```
 
 The command refuses to overwrite an existing package and keeps the package,
-compatibility manifest, crate, and entry identifiers aligned.
+compatibility manifest, crate, entry identifiers and fallback view filename
+aligned. Widget IDs must be lowercase; labels and categories support
+Unicode and spaces but must be plain single-line strings without quotes,
+backslashes or control characters. Packages created under `widgets/` enter
+the root Cargo workspace automatically, and the WIT reference points to the
+repository SDK. The scaffold does not generate or publish previews.
 
 Copy `sdk/templates/widget` to `widgets/<widget-id>`. Keep the package id,
 the compatibility `extension.toml` id, and the WASM crate name aligned.

@@ -2,7 +2,7 @@
 
 //! Minimal runnable community widget template.
 
-wit_bindgen::generate!({ world: "extension", path: "../../wit" });
+wit_bindgen::generate!({ world: "extension", path: "../../sdk/wit" });
 
 struct Example;
 

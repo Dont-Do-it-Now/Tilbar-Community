@@ -11,6 +11,7 @@ if (-not (Test-Path -LiteralPath $manifest)) {
 }
 
 cargo build --release --target wasm32-unknown-unknown --manifest-path $manifest
+if ($LASTEXITCODE -ne 0) { throw "Cargo build failed: $Package" }
 
 $crateName = "tilbar-community-$Package".Replace('-', '_')
 $workspaceDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))

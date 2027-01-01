@@ -1,5 +1,5 @@
 [workspace]
-members = ["widgets/day-timeline", "widgets/system-meters", "widgets/weather", "widgets/productivity", "widgets/online", "widgets/developer"]
+members = ["widgets/*"]
 resolver = "2"
 
 [profile.release]
