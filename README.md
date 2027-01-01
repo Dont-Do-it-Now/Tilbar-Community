@@ -44,7 +44,9 @@ Weather 프리뷰는 `./scripts/generate-weather-preview.ps1`로 재생성하며
 ## 라이선스
 
 커뮤니티 패키지는 각자의 라이선스를 명시해야 하며, 기본 템플릿은
-`GPL-3.0-only`를 사용합니다.
+`GPL-3.0-only`를 사용합니다. 현재 이 라이선스를 명시한 패키지에는 저장소의
+[GPL 3.0 전문](LICENSE)이 적용되며, 배포 artifact에도 같은 전문을 포함합니다.
+다른 라이선스를 명시한 커뮤니티 패키지의 라이선스는 변경하지 않습니다.
 
 기여 절차는 [`CONTRIBUTING.md`](CONTRIBUTING.md)를 참고합니다.
 

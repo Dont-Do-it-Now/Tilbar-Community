@@ -49,12 +49,14 @@ jobs:
             --bundle registry/release-manifest.bundle.json \
             --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_WORKFLOW_REF" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
-      # Include the files the manifest hashes; extension.wasm is not committed.
+      # Include the files the manifest hashes and the declared GPL license text;
+      # extension.wasm is not committed.
       - uses: actions/upload-artifact@v6
         with:
           name: community-${{ github.ref_name }}
           if-no-files-found: error
           path: |
+            LICENSE
             registry/release-manifest.toml
             registry/release-manifest.bundle.json
             widgets/*/widget.toml
