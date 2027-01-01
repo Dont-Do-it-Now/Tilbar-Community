@@ -127,8 +127,30 @@ if ($entry -cnotin $widgetNames) {
 if ($viewFormat -cnotin @('jsonc', 'toml')) {
     throw "unsupported viewFormat: $viewFormat"
 }
+# JSONC views may contain comments and trailing commas. A parser, not
+# comment-stripping regex, preserves quoted URLs and other literal syntax.
+# This checks document syntax/root shape; the host still validates widget
+# semantics, and TOML views retain their existing path-only check.
+$jsonOptions = [System.Text.Json.JsonDocumentOptions]::new()
+$jsonOptions.CommentHandling = [System.Text.Json.JsonCommentHandling]::Skip
+$jsonOptions.AllowTrailingCommas = $true
 foreach ($widgetName in $widgetNames) {
-    Get-PackageFile "views/$widgetName.$viewFormat" "view for $widgetName" | Out-Null
+    $viewPath = Get-PackageFile "views/$widgetName.$viewFormat" "view for $widgetName"
+    if ($viewFormat -ceq 'jsonc') {
+        $document = $null
+        try {
+            $document = [System.Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($viewPath), $jsonOptions)
+        } catch {
+            throw "invalid JSONC view for ${widgetName}: $($_.Exception.Message)"
+        }
+        try {
+            if ($document.RootElement.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+                throw "JSONC view root must be an object: $widgetName"
+            }
+        } finally {
+            $document.Dispose()
+        }
+    }
 }
 $extensionPath = Get-PackageFile 'extension.toml' 'extension.toml'
 $extensionManifest = Get-Content -Raw -LiteralPath $extensionPath

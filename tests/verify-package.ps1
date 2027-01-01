@@ -121,6 +121,36 @@ try {
         Set-Content -LiteralPath (Join-Path $package 'views/day-timeline.toml') -Value 'type = "text"'
         & $script -Package $package | Out-Null
     }
+    Test-Case 'reject malformed JSONC view rather than generate package with unusable layout' {
+        $path = Join-Path $package 'views/day-timeline.jsonc'
+        Set-Content -LiteralPath $path -Value '{ "entry": "root", "nodes": [ }'
+        Assert-Rejected 'invalid JSONC view'
+    }
+    Test-Case 'reject multiple JSONC root documents' {
+        $path = Join-Path $package 'views/day-timeline.jsonc'
+        Set-Content -LiteralPath $path -Value '{"type":"row"} {"type":"column"}'
+        Assert-Rejected 'invalid JSONC view'
+    }
+    Test-Case 'reject scalar and array JSONC documents' {
+        $path = Join-Path $package 'views/day-timeline.jsonc'
+        foreach ($content in @('null', '42', '"row"', '[]')) {
+            Set-Content -LiteralPath $path -Value $content
+            Assert-Rejected 'JSONC view root must be an object'
+        }
+    }
+    Test-Case 'accept JSONC comments and trailing commas with literal slash sequences' {
+        $path = Join-Path $package 'views/day-timeline.jsonc'
+        Set-Content -LiteralPath $path -Value @'
+{
+  // fixture comment
+  "type": "row",
+  "children": [
+    { "type": "text", "text": "https://example.test/a/*literal*/", },
+  ],
+}
+'@
+        & $script -Package $package | Out-Null
+    }
     Test-Case 'reject unsupported view format' {
         $path = Join-Path $package 'widget.toml'
         Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('viewFormat = "jsonc"', 'viewFormat = "unrecognized"'))
