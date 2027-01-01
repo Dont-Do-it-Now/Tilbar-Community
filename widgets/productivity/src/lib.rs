@@ -8,8 +8,6 @@ wit_bindgen::generate!({
     path: "../../sdk/wit",
 });
 
-const MINUTE: u64 = 60;
-
 fn text(value: impl Into<String>) -> Node {
     Node { kind: NodeKind::Text(value.into()), children: Vec::new() }
 }
@@ -97,38 +95,26 @@ fn clock(widget: &str) -> Vec<Node> {
     ]
 }
 
-fn state_number(prefix: &str) -> Option<u64> {
-    load_state()
-        .strip_prefix(prefix)
-        .and_then(|value| value.parse().ok())
-}
+mod timer_state;
 
 fn timer(widget: &str) -> Vec<Node> {
-    let duration = if widget == "pomodoro" { 25 * MINUTE } else { 60 };
-    let started = state_number("running:");
-    let (value, detail, action) = match started {
-        Some(start) => {
-            let elapsed = now().saturating_sub(start);
-            if widget == "stopwatch" {
-                (elapsed, format!("{:02}:{:02} elapsed", elapsed / 60, elapsed % 60), "stop")
-            } else {
-            let remaining = duration.saturating_sub(elapsed);
-            let action = if remaining == 0 { "reset" } else { "stop" };
-            (remaining, format!("{:02}:{:02} remaining", remaining / 60, remaining % 60), action)
-            }
-        }
-        None => (duration, "Ready".to_owned(), "start"),
-    };
-    vec![
+    let kind = timer_state::TimerKind::from_widget(widget);
+    let view = timer_state::view(kind, &load_state(), now());
+    let mut nodes = vec![
         column(vec![1, 6, 7]),
         row(vec![2, 3, 4, 5]),
         icon(icon_for(widget)),
         text(match widget { "pomodoro" => "Pomodoro", "stopwatch" => "Stopwatch", _ => "Timer" }),
         spacer(),
-        text(format!("{:02}:{:02}", value / 60, value % 60)),
-        caption(detail),
-        button(if action == "start" { "Start" } else { "Stop" }, action),
-    ]
+        text(view.value),
+        caption(view.detail),
+        row(if view.show_reset { vec![8, 9] } else { vec![8] }),
+        button(view.primary_label, view.primary_action),
+    ];
+    if view.show_reset {
+        nodes.push(button("Reset", "reset"));
+    }
+    nodes
 }
 
 fn text_state(widget: &str) -> Vec<Node> {
@@ -215,10 +201,9 @@ impl Guest for Productivity {
     fn activate(widget: String, action: String) {
         let name = widget.rsplit('.').next().unwrap_or(widget.as_str());
         if matches!(name, "timer" | "stopwatch" | "pomodoro") {
-            match action.as_str() {
-                "start" => { let _ = save_state(&format!("running:{}", now())); }
-                "stop" | "reset" => { let _ = save_state(""); }
-                _ => {}
+            let kind = timer_state::TimerKind::from_widget(name);
+            if let Some(state) = timer_state::transition(kind, &load_state(), &action, now()) {
+                let _ = save_state(&state);
             }
         } else if matches!(name, "todos" | "notes") {
             if action == "clear" { let _ = save_state(""); }
