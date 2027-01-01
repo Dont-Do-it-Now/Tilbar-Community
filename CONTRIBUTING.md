@@ -36,7 +36,11 @@ pwsh ./scripts/verify.ps1 -Package ./widgets/<widget-id>
 ```
 
 The package must include its WASM component, compatibility manifest, declared
-view source, and deterministic light/dark previews.
+view source, and deterministic light/dark previews. The verifier also checks
+the core WebAssembly v1 header and requires unique, matching widget names
+in both manifests. This header check is not a full Wasm validation or a
+Tilbar runtime test. Run the offline rejection tests with
+`pwsh ./tests/verify-package.ps1`.
 
 Day Timeline previews can be regenerated with:
 

@@ -1,0 +1,65 @@
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ("tilbar-verify-" + [guid]::NewGuid())
+$package = Join-Path $fixtureRoot 'day-timeline'
+$script = Join-Path $root 'scripts/verify.ps1'
+function Reset-Fixture {
+    if (Test-Path -LiteralPath $package) { Remove-Item -LiteralPath $package -Recurse -Force }
+    Copy-Item -LiteralPath (Join-Path $root 'widgets/day-timeline') -Destination $package -Recurse
+    [IO.File]::WriteAllBytes((Join-Path $package 'extension.wasm'), [byte[]](0,97,115,109,1,0,0,0))
+}
+function Assert-Rejected([string] $Pattern) {
+    try {
+        & $script -Package $package | Out-Null
+    } catch {
+        if ($_.Exception.Message -notmatch $Pattern) { throw }
+        return
+    }
+    throw "Verifier accepted invalid package ($Pattern)"
+}
+$failures = [System.Collections.Generic.List[string]]::new()
+function Test-Case([string] $Name, [scriptblock] $Test) {
+    try {
+        Reset-Fixture
+        & $Test
+        Write-Host "PASS $Name"
+    } catch {
+        $failures.Add("$Name : $($_.Exception.Message)")
+        Write-Host "FAIL $Name : $($_.Exception.Message)"
+    }
+}
+try {
+    New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
+    Test-Case 'valid minimal WebAssembly preamble' { & $script -Package $package | Out-Null }
+    Test-Case 'reject malformed WebAssembly magic' {
+        [IO.File]::WriteAllBytes((Join-Path $package 'extension.wasm'), [byte[]](1,2,3,4,1,0,0,0))
+        Assert-Rejected 'WebAssembly'
+    }
+    Test-Case 'reject truncated WebAssembly preamble' {
+        [IO.File]::WriteAllBytes((Join-Path $package 'extension.wasm'), [byte[]](0,97,115,109,1))
+        Assert-Rejected 'WebAssembly'
+    }
+    Test-Case 'reject unsupported WebAssembly version' {
+        [IO.File]::WriteAllBytes((Join-Path $package 'extension.wasm'), [byte[]](0,97,115,109,2,0,0,0))
+        Assert-Rejected 'WebAssembly'
+    }
+    Test-Case 'reject mismatched widget declarations' {
+        $path = Join-Path $package 'extension.toml'
+        $content = Get-Content -Raw -LiteralPath $path
+        Set-Content -LiteralPath $path -Value ($content.Replace('name = "day-timeline"', 'name = "unlisted"'))
+        Assert-Rejected 'widget declarations'
+    }
+    Test-Case 'reject duplicate compatibility widget declarations' {
+        $path = Join-Path $package 'extension.toml'
+        Add-Content -LiteralPath $path -Value "`n[[widget]]`nname = `"day-timeline`""
+        Assert-Rejected 'duplicate widget'
+    }
+    Test-Case 'reject invalid package id' {
+        $path = Join-Path $package 'widget.toml'
+        Set-Content -LiteralPath $path -Value ((Get-Content -Raw -LiteralPath $path).Replace('id = "day-timeline"', 'id = "Day-Timeline"'))
+        Assert-Rejected 'lowercase letters'
+    }
+    if ($failures.Count) { throw "$($failures.Count) acceptance case(s) failed" }
+} finally {
+    if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
+}

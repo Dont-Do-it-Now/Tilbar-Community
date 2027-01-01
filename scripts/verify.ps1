@@ -25,10 +25,10 @@ $value = {
 }
 
 $id = & $value 'id'
-if ([string]::IsNullOrWhiteSpace($id)) {
+if ($id -cnotmatch '^[a-z0-9-]+$') {
     throw "id must contain only lowercase letters, digits, and hyphens"
 }
-if ($id -ne (Split-Path -Leaf $packagePath)) {
+if ($id -cne (Split-Path -Leaf $packagePath)) {
     throw "manifest id does not match package directory: $id"
 }
 
@@ -49,17 +49,36 @@ function Get-PackageFile([string] $RelativePath, [string] $Label) {
 }
 
 $wasmPath = Get-PackageFile 'extension.wasm' 'extension.wasm'
+# Check only the core Wasm v1 preamble, not full validation or execution.
+# Read eight bytes rather than loading an arbitrarily large package.
+$wasmStream = [IO.File]::OpenRead($wasmPath)
+try {
+    $reader = [IO.BinaryReader]::new($wasmStream)
+    $header = $reader.ReadBytes(8)
+    if ([Convert]::ToHexString($header) -cne '0061736D01000000') {
+        throw "WebAssembly v1 preamble is missing or unsupported: $wasmPath"
+    }
+} finally {
+    $wasmStream.Dispose()
+}
 $lightPath = Get-PackageFile (& $value 'previewLight') 'previewLight'
 $darkPath = Get-PackageFile (& $value 'previewDark') 'previewDark'
 $entry = & $value 'entry'
 $viewFormat = & $value 'viewFormat'
+function Get-WidgetNames([string] $Text, [string] $Label) {
+    $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $blocks = [regex]::Matches($Text, '(?ms)^[ \t]*\[\[widget\]\][ \t]*(?:#[^\r\n]*)?\r?\n(.*?)(?=^[ \t]*\[|\z)')
+    foreach ($block in $blocks) {
+        $name = [regex]::Match($block.Groups[1].Value, '(?m)^[ \t]*name[ \t]*=[ \t]*"([a-z0-9-]+)"[ \t]*(?:#[^\r\n]*)?\r?$').Groups[1].Value
+        if (-not $name) { throw "invalid widget name in $Label" }
+        if (-not $names.Add($name)) { throw "duplicate widget declaration in ${Label}: $name" }
+    }
+    if ($names.Count -eq 0) { throw "$Label must declare at least one widget" }
+    return $names
+}
+
+$widgetNames = @(Get-WidgetNames $manifest 'widget.toml')
 if ($viewFormat -eq 'jsonc') {
-    $widgetNames = [regex]::Matches($manifest, '(?s)\[\[widget\]\].*?(?=\r?\n\[\[|\z)') | ForEach-Object {
-        [regex]::Match($_.Value, '(?m)^\s*name\s*=\s*"([a-z0-9-]+)"').Groups[1].Value
-    }
-    if ($widgetNames.Count -eq 0) {
-        throw "widget.toml must declare at least one widget"
-    }
     foreach ($widgetName in $widgetNames) {
         Get-PackageFile "views/$widgetName.jsonc" "view for $widgetName" | Out-Null
     }
@@ -69,8 +88,12 @@ if (-not (Test-Path -LiteralPath (Join-Path $packagePath 'extension.toml') -Path
 }
 $extensionManifest = Get-Content -Raw -LiteralPath (Join-Path $packagePath 'extension.toml')
 $extensionId = [regex]::Match($extensionManifest, '(?m)^\s*id\s*=\s*"([a-z0-9-]+)"').Groups[1].Value
-if ($extensionId -ne $id) {
+if ($extensionId -cne $id) {
     throw "extension.toml id does not match widget.toml: $extensionId"
+}
+$extensionNames = @(Get-WidgetNames $extensionManifest 'extension.toml')
+if (Compare-Object -ReferenceObject $widgetNames -DifferenceObject $extensionNames -CaseSensitive) {
+    throw "widget declarations differ between widget.toml and extension.toml"
 }
 $magick = (Get-Command magick -ErrorAction SilentlyContinue).Source
 if ([string]::IsNullOrWhiteSpace($magick)) {
