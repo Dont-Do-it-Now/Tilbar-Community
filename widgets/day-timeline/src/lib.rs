@@ -8,6 +8,8 @@ wit_bindgen::generate!({
     path: "../../sdk/wit",
 });
 
+mod timeline;
+
 const DAY_SECONDS: u64 = 24 * 60 * 60;
 
 fn text(value: String) -> Node {
@@ -60,7 +62,7 @@ struct DayTimeline;
 
 impl Guest for DayTimeline {
     fn render(_widget: String) -> Vec<Node> {
-        let seconds = now() % DAY_SECONDS;
+        let (seconds, zone) = timeline::timeline(now(), setting("utc_offset_minutes").as_deref());
         let hours = seconds / 3600;
         let minutes = (seconds % 3600) / 60;
         let day_progress = seconds as f32 / DAY_SECONDS as f32;
@@ -75,7 +77,7 @@ impl Guest for DayTimeline {
             spacer(),
             text(format!("{hours:02}:{minutes:02}")),
             progress(day_progress),
-            caption("00:00   06:00   12:00   18:00   24:00".to_owned()),
+            caption(format!("{zone} · 00:00   06:00   12:00   18:00   24:00")),
         ]
     }
 

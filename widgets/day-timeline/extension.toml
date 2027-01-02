@@ -6,3 +6,12 @@ name = "day-timeline"
 label = { en = "Day Timeline" }
 category = "Productivity"
 refresh_seconds = 1
+
+[[setting]]
+key = "utc_offset_minutes"
+kind = "number"
+label = { en = "UTC offset (minutes)", ko = "UTC 시차(분)" }
+default = 0
+min = -720
+max = 840
+step = 15
