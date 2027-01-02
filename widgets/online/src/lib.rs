@@ -171,10 +171,7 @@ impl App {
                             (!shown.is_empty()).then(|| (shown.join("   "), "Yahoo Finance".into()))
                         })
                 } else {
-                    let title = xml_value(&response.body, "<media:title>", "</media:title>")
-                        .or_else(|| xml_value(&response.body, "<title>", "</title>"));
-                    let published = xml_value(&response.body, "<published>", "</published>");
-                    title.map(|title| (title, published.unwrap_or_else(|| "Latest video".into())))
+                    youtube_entry(&response.body)
                 };
                 if let Some(answer) = answer {
                     self.values.insert(widget.clone(), answer);
@@ -218,14 +215,8 @@ impl App {
     }
 
     fn render(&self, widget: &str) -> Vec<Node> {
+        let title = widget_title(widget);
         let Some((value, detail)) = self.values.get(widget) else {
-            let title = match widget {
-                "currency" => "Currency",
-                "crypto" => "Crypto",
-                "sunrise-sunset" => "Sunrise & Sunset",
-                "stock-watchlist" => "Stock Watchlist",
-                _ => "YouTube",
-            };
             return vec![
                 Node { kind: NodeKind::Column, children: vec![1, 6, 7] },
                 Node { kind: NodeKind::Row, children: vec![2, 3, 4, 5] },
@@ -237,11 +228,12 @@ impl App {
                 Node { kind: NodeKind::Progress(0.), children: Vec::new() },
             ];
         };
-        let title = match widget {
-            "currency" => "Currency",
-            "crypto" => "Crypto",
-            "stock-watchlist" => "Stock Watchlist",
-            _ => "Sunrise & Sunset",
+        // Cached or partial values are useful, but a failed refresh must
+        // not make them appear current. Do not echo raw provider error text.
+        let detail = if self.errors.contains_key(widget) {
+            format!("Last available · {detail}")
+        } else {
+            detail.clone()
         };
         vec![
             Node { kind: NodeKind::Column, children: vec![1, 6] },
@@ -250,7 +242,7 @@ impl App {
             Node { kind: NodeKind::Text(title.into()), children: Vec::new() },
             Node { kind: NodeKind::Spacer, children: Vec::new() },
             Node { kind: NodeKind::Text(value.clone()), children: Vec::new() },
-            Node { kind: NodeKind::Caption(detail.clone()), children: Vec::new() },
+            Node { kind: NodeKind::Caption(detail), children: Vec::new() },
         ]
     }
 }
@@ -273,10 +265,181 @@ fn icon_for(widget: &str) -> &'static str {
     }
 }
 
-fn xml_value(body: &str, start: &str, end: &str) -> Option<String> {
-    let from = body.find(start)? + start.len();
-    let to = body[from..].find(end)? + from;
-    Some(body[from..to].replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
+fn widget_title(widget: &str) -> &'static str {
+    match widget {
+        "currency" => "Currency",
+        "crypto" => "Crypto",
+        "sunrise-sunset" => "Sunrise & Sunset",
+        "stock-watchlist" => "Stock Watchlist",
+        _ => "YouTube",
+    }
+}
+
+// A small Atom-feed text extractor, not a general XML parser. Walk tags
+// without allocating, so comments/CDATA/quoted attributes cannot be
+// mistaken for video entries. DTDs/other declarations are not interpreted.
+struct XmlTag<'a> {
+    name: &'a str,
+    start: usize,
+    end: usize,
+    closing: bool,
+    empty: bool,
+}
+
+fn next_xml_tag<'a>(body: &'a str, cursor: &mut usize) -> Option<XmlTag<'a>> {
+    let bytes = body.as_bytes();
+    loop {
+        let start = *cursor + body.get(*cursor..)?.find('<')?;
+        let tail = &body[start..];
+        let special = if tail.starts_with("<!--") { Some(("-->", 4)) }
+            else if tail.starts_with("<![CDATA[") { Some(("]]>", 9)) }
+            else if tail.starts_with("<?") { Some(("?>", 2)) }
+            else if tail.starts_with("<!") { return None; }
+            else { None };
+        if let Some((end, prefix)) = special {
+            *cursor = start + prefix + tail.get(prefix..)?.find(end)? + end.len();
+            continue;
+        }
+        let mut idx = start + 1;
+        let mut quote = None;
+        while idx < bytes.len() {
+            let byte = bytes[idx];
+            match quote {
+                Some(mark) if byte == mark => quote = None,
+                Some(_) => {}
+                None if matches!(byte, b'"' | b'\'') => quote = Some(byte),
+                None if byte == b'>' => break,
+                None if byte == b'<' => return None,
+                None => {}
+            }
+            idx += 1;
+        }
+        if idx == bytes.len() { return None; }
+        *cursor = idx + 1;
+        let inside = &body[start + 1..idx];
+        let (closing, raw) = match inside.strip_prefix('/') {
+            Some(rest) => (true, rest),
+            None => (false, inside),
+        };
+        let name_end = raw.find(|ch: char| ch.is_ascii_whitespace() || ch == '/').unwrap_or(raw.len());
+        let name = &raw[..name_end];
+        if name.is_empty() { return None; }
+        return Some(XmlTag { name, start, end: *cursor, closing, empty: raw.trim_end().ends_with('/') });
+    }
+}
+
+fn element_contents<'a>(body: &'a str, opening: XmlTag<'a>, cursor: &mut usize) -> Option<&'a str> {
+    if opening.closing { return None; }
+    if opening.empty { return Some(""); }
+    let mut depth = 1;
+    while let Some(tag) = next_xml_tag(body, cursor) {
+        if tag.name != opening.name { continue; }
+        if tag.closing {
+            depth -= 1;
+            if depth == 0 { return Some(&body[opening.end..tag.start]); }
+        } else if !tag.empty {
+            depth += 1;
+        }
+    }
+    None
+}
+
+fn decode_xml_entity(entity: &str) -> Option<char> {
+    match entity {
+        "amp" => Some('&'),
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => {
+            let (digits, radix) = if let Some(hex) = entity.strip_prefix("#x") {
+                if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
+                (hex, 16)
+            } else {
+                let decimal = entity.strip_prefix('#')?;
+                if decimal.is_empty() || !decimal.bytes().all(|b| b.is_ascii_digit()) { return None; }
+                (decimal, 10)
+            };
+            let code = u32::from_str_radix(digits, radix).ok()?;
+            // XML 1.0 character ranges; invalid references stay literal.
+            if !matches!(code, 0x9 | 0xA | 0xD | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x10000..=0x10FFFF) {
+                return None;
+            }
+            char::from_u32(code)
+        }
+    }
+}
+
+fn decode_xml_text(value: &str) -> String {
+    if !value.contains('&') { return value.to_owned(); }
+    let mut output = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(offset) = rest.find('&') {
+        output.push_str(&rest[..offset]);
+        rest = &rest[offset..];
+        // The supported entity names and numeric Unicode references fit
+        // in this bounded lookahead; avoid quadratic scans on malformed text.
+        if let Some(end) = rest.as_bytes().iter().take(16).position(|&b| b == b';')
+            && let Some(ch) = decode_xml_entity(&rest[1..end])
+        {
+            output.push(ch);
+            rest = &rest[end + 1..];
+        } else {
+            output.push('&');
+            rest = &rest[1..];
+        }
+    }
+    output.push_str(rest);
+    output
+}
+
+fn decode_xml_value(value: &str) -> String {
+    if let Some(cdata) = value.strip_prefix("<![CDATA[").and_then(|tail| tail.strip_suffix("]]>")) {
+        return cdata.to_owned();
+    }
+    decode_xml_text(value)
+}
+
+fn youtube_entry(body: &str) -> Option<(String, String)> {
+    let mut cursor = 0;
+    loop {
+        let tag = next_xml_tag(body, &mut cursor)?;
+        if tag.name == "entry" && !tag.closing {
+            if tag.empty { return None; }
+            break;
+        }
+    }
+
+    // Capture the three fields on one pass through the first entry, then
+    // decode only the selected title and timestamp. Never search the
+    // channel metadata or subsequent entries for a missing field.
+    let mut title = None;
+    let mut media_title = None;
+    let mut published = None;
+    loop {
+        let tag = next_xml_tag(body, &mut cursor)?;
+        if tag.name == "entry" {
+            if tag.closing { break; }
+            // Nested entries are not video fields of this entry.
+            element_contents(body, tag, &mut cursor)?;
+            continue;
+        }
+        if tag.closing { continue; }
+        let target = match tag.name {
+            "title" => &mut title,
+            "media:title" => &mut media_title,
+            "published" => &mut published,
+            _ => continue,
+        };
+        let contents = element_contents(body, tag, &mut cursor)?;
+        if target.is_none() {
+            *target = Some(contents);
+        }
+    }
+    let title = media_title.map(decode_xml_value).filter(|title| !title.trim().is_empty())
+        .or_else(|| title.map(decode_xml_value).filter(|title| !title.trim().is_empty()))?;
+    let published = published.map(decode_xml_value).unwrap_or_else(|| "Latest video".into());
+    Some((title, published))
 }
 
 thread_local! { static APP: RefCell<App> = RefCell::new(App::new()); }
@@ -323,4 +486,124 @@ mod tests {
             assert!(app.errors.get("currency").unwrap().contains("Current settings"));
         });
     }
+
+    fn text_at(nodes: &[Node], index: usize) -> &str {
+        match &nodes[index].kind {
+            NodeKind::Text(value) | NodeKind::Caption(value) => value.as_str(),
+            _ => panic!("expected display text at {index}"),
+        }
+    }
+
+    fn youtube_response(body: &str) -> Result<Response, String> {
+        Ok(Response { status: 200, body: body.into() })
+    }
+
+    #[test]
+    fn youtube_uses_first_video_entry_not_feed_or_later_entry_title() {
+        let mut app = App::new();
+        app.pending = Some((1, "youtube".into()));
+        app.finish(1, youtube_response(r#"
+            <feed><title>Channel name</title><published>feed time</published>
+              <entry><title>First &amp;lt; &quot;Q&quot; &#x1F600;</title>
+                <published>2027-01-01T12:34:00Z</published></entry>
+              <entry><media:title>Second video</media:title><published>later entry</published></entry>
+            </feed>"#), 10);
+        let nodes = app.render("youtube");
+        assert_eq!(text_at(&nodes, 3), "YouTube");
+        assert_eq!(text_at(&nodes, 5), "First &lt; \"Q\" 😀");
+        assert_eq!(text_at(&nodes, 6), "2027-01-01T12:34:00Z");
+    }
+
+    #[test]
+    fn youtube_media_title_is_preferred_within_first_entry_and_empty_feed_is_not_a_video() {
+        let mut app = App::new();
+        app.pending = Some((1, "youtube".into()));
+        app.finish(1, youtube_response(r#"<feed><title>Channel</title><entry xml:lang="en">
+            <title>Fallback title</title><media:title>Media &amp; title</media:title></entry></feed>"#), 10);
+        let nodes = app.render("youtube");
+        assert_eq!(text_at(&nodes, 3), "YouTube");
+        assert_eq!(text_at(&nodes, 5), "Media & title");
+        assert_eq!(text_at(&nodes, 6), "Latest video");
+
+        let mut empty = App::new();
+        empty.pending = Some((2, "youtube".into()));
+        empty.finish(2, youtube_response("<feed><title>Channel only</title></feed>"), 10);
+        assert!(empty.values.get("youtube").is_none());
+        assert_eq!(text_at(&empty.render("youtube"), 5), "--");
+    }
+
+    #[test]
+    fn online_widget_titles_do_not_change_when_data_arrives() {
+        for (widget, title) in [("currency", "Currency"), ("crypto", "Crypto"),
+            ("sunrise-sunset", "Sunrise & Sunset"), ("stock-watchlist", "Stock Watchlist"),
+            ("youtube", "YouTube")] {
+            let mut app = App::new();
+            assert_eq!(text_at(&app.render(widget), 3), title);
+            app.values.insert(widget.into(), ("synthetic value".into(), "synthetic detail".into()));
+            let nodes = app.render(widget);
+            assert_eq!(text_at(&nodes, 3), title);
+            assert_eq!(text_at(&nodes, 5), "synthetic value");
+            assert_eq!(text_at(&nodes, 6), "synthetic detail");
+        }
+    }
+
+    #[test]
+    fn cached_results_show_last_available_status_on_failed_refresh_and_recover() {
+        let mut app = App::new();
+        app.pending = Some((1, "youtube".into()));
+        app.finish(1, youtube_response("<feed><entry><title>First</title></entry></feed>"), 10);
+        app.pending = Some((2, "youtube".into()));
+        app.finish(2, Err("synthetic private provider detail".into()), 40);
+        let nodes = app.render("youtube");
+        assert_eq!(text_at(&nodes, 5), "First");
+        assert!(text_at(&nodes, 6).contains("Last available"));
+        assert!(!text_at(&nodes, 6).contains("synthetic private"));
+
+        app.pending = Some((3, "youtube".into()));
+        app.finish(3, youtube_response("<feed><entry><title>New</title></entry></feed>"), 70);
+        let nodes = app.render("youtube");
+        assert_eq!(text_at(&nodes, 5), "New");
+        assert_eq!(text_at(&nodes, 6), "Latest video");
+
+        for widget in ["currency", "crypto", "sunrise-sunset", "stock-watchlist"] {
+            app.values.insert(widget.into(), ("synthetic value".into(), "Provider".into()));
+            app.errors.insert(widget.into(), "synthetic private error".into());
+            let nodes = app.render(widget);
+            assert_eq!(text_at(&nodes, 5), "synthetic value");
+            assert_eq!(text_at(&nodes, 6), "Last available · Provider");
+        }
+    }
+
+    #[test]
+    fn xml_entities_are_decoded_once_and_malformed_entities_remain_literal() {
+        assert_eq!(decode_xml_value("&amp;lt; &lt; &gt; &quot; &apos; &#65; &#x1F600; &unknown; &#0;"), "&lt; < > \" ' A 😀 &unknown; &#0;");
+        assert_eq!(decode_xml_value("한글 &amp no-semicolon &"), "한글 &amp no-semicolon &");
+    }
+
+
+    #[test]
+    fn entry_scan_ignores_comments_and_keeps_cdata_literal() {
+        let body = r#"<feed><!-- <entry><title>Fake</title></entry> -->
+            <entry source="a > b"><title type="text"><![CDATA[First &amp; title]]></title></entry>
+            <entry><title>Later</title></entry></feed>"#;
+        let mut app = App::new();
+        app.pending = Some((1, "youtube".into()));
+        app.finish(1, youtube_response(body), 10);
+        assert_eq!(text_at(&app.render("youtube"), 5), "First &amp; title");
+    }
+
+
+    #[test]
+    fn malformed_or_unrelated_xml_cannot_supply_a_later_video_title() {
+        let duplicate = "<feed><entry><title>First</title><title><media:title>Misnested</media:title></title></entry></feed>";
+        assert_eq!(youtube_entry(duplicate).as_ref().map(|value| value.0.as_str()), Some("First"));
+        for body in [
+            "<feed><entry><published>time</published></entry><entry><title>Later</title></entry></feed>",
+            "<feed><entry><title>Unclosed entry</title></feed>",
+            "<!DOCTYPE feed SYSTEM 'synthetic.dtd'><feed><entry><title>Title</title></entry></feed>",
+        ] {
+            assert!(youtube_entry(body).is_none(), "{body}");
+        }
+    }
+
 }
