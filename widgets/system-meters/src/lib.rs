@@ -61,17 +61,24 @@ fn meter(style: MeterStyle, value: f32, label: String) -> Vec<Node> {
     ]
 }
 
+fn valid_fraction(value: f32) -> bool {
+    value.is_finite() && (0.0..=1.0).contains(&value)
+}
+
 fn percent(value: f32) -> String {
-    format!("{:.0}%", value * 100.)
+    format!("{:.0}%", if value == 0. { 0. } else { value * 100. })
 }
 
 fn battery_variant(name: &str, glyph: &str, battery: Option<Battery>) -> Vec<Node> {
     let Some(battery) = battery else {
         return render_meter(name, glyph, 0., "No battery".to_owned());
     };
-    let value = battery.percent as f32 / 100.;
-    let state = if battery.plugged_in { " · plugged in" } else { "" };
-    let detail = format!("{}%{state}", battery.percent);
+    let (value, detail) = if battery.percent <= 100 {
+        let state = if battery.plugged_in { " · plugged in" } else { "" };
+        (battery.percent as f32 / 100., format!("{}%{state}", battery.percent))
+    } else {
+        (0., "Meter unavailable".to_owned())
+    };
     match name {
         "Battery Core" => render_core_battery(glyph, value, detail),
         "Battery Dots" => render_dot_battery(glyph, value, detail),
@@ -128,6 +135,11 @@ fn render_meter(title: &str, glyph: &str, value: f32, detail: String) -> Vec<Nod
 fn top_processes(processes: Vec<ProcessUsage>, by_cpu: bool) -> [Option<ProcessUsage>; 3] {
     let mut top: [Option<ProcessUsage>; 3] = [None, None, None];
     for process in processes {
+        // A missing/corrupt CPU measurement is not a top CPU process.
+        // RAM is independent and must still consider that process.
+        if by_cpu && !valid_fraction(process.cpu) {
+            continue;
+        }
         let rank = top.iter().position(|current| {
             current.as_ref().is_none_or(|current| {
                 if by_cpu {
@@ -154,7 +166,7 @@ fn render_processes(title: &str, glyph: &str, by_cpu: bool) -> Vec<Node> {
     for process in top_processes(processes, by_cpu).into_iter().flatten() {
         let start = nodes.len() as u32;
         let detail = if by_cpu {
-            format!("{:.0}%", process.cpu * 100.)
+            percent(process.cpu)
         } else {
             format!("{:.1} GB", process.memory as f64 / 1_073_741_824.)
         };
@@ -175,6 +187,52 @@ fn render_processes(title: &str, glyph: &str, by_cpu: bool) -> Vec<Node> {
     nodes
 }
 
+fn network_detail(received: Option<f64>, sent: Option<f64>) -> String {
+    if received.is_none() && sent.is_none() {
+        return "Waiting for first reading".to_owned();
+    }
+    let rate = |value: Option<f64>| {
+        value.filter(|value| value.is_finite() && *value >= 0.)
+            .map(|value| if value == 0. { 0. } else { value / 1_048_576. })
+    };
+    match (rate(received), rate(sent)) {
+        (Some(received), Some(sent)) => format!("↓ {received:.1} · ↑ {sent:.1} MB/s"),
+        (Some(received), None) => format!("↓ {received:.1} · ↑ -- MB/s"),
+        (None, Some(sent)) => format!("↓ -- · ↑ {sent:.1} MB/s"),
+        (None, None) => "↓ -- · ↑ -- MB/s".to_owned(),
+    }
+}
+
+fn render_snapshot(name: &str, meters: Meters) -> Vec<Node> {
+    match name {
+        "cpu" => {
+            let (value, detail) = match meters.cpu {
+                Some(value) if valid_fraction(value) => (value.max(0.), percent(value)),
+                Some(_) => (0., "Meter unavailable".to_owned()),
+                None => (0., "Waiting for first reading".to_owned()),
+            };
+            render_meter("CPU", "\u{e9d9}", value, detail)
+        }
+        "ram" => {
+            if meters.memory_total == 0 || meters.memory_used > meters.memory_total {
+                return render_meter("RAM", "\u{e950}", 0., "Meter unavailable".to_owned());
+            }
+            let total = meters.memory_total as f32;
+            let value = meters.memory_used as f32 / total;
+            let used_gb = meters.memory_used as f64 / 1_073_741_824.;
+            let total_gb = meters.memory_total as f64 / 1_073_741_824.;
+            render_meter("RAM", "\u{e950}", value, format!("{used_gb:.1} / {total_gb:.1} GB"))
+        }
+        "network" => render_meter("Network", "\u{e774}", 0., network_detail(meters.received, meters.sent)),
+        "battery" => battery_variant("Battery", "\u{e83f}", meters.battery),
+        "battery-core" => battery_variant("Battery Core", "\u{e83f}", meters.battery),
+        "battery-dots" => battery_variant("Battery Dots", "\u{e83f}", meters.battery),
+        "battery-gauge" => battery_variant("Battery Gauge", "\u{e83f}", meters.battery),
+        "battery-ring" => battery_variant("Battery Ring", "\u{e83f}", meters.battery),
+        _ => render_meter(name, "\u{e9d9}", 0., "Unknown meter".to_owned()),
+    }
+}
+
 struct SystemMeters;
 
 impl Guest for SystemMeters {
@@ -191,30 +249,7 @@ impl Guest for SystemMeters {
         let Ok(meters) = system_meters() else {
             return render_meter(name, "\u{e9d9}", 0., "Meter unavailable".to_owned());
         };
-        match name {
-            "cpu" => {
-                let value = meters.cpu.unwrap_or_default();
-                render_meter("CPU", "\u{e9d9}", value, percent(value))
-            }
-            "ram" => {
-                let total = meters.memory_total.max(1) as f32;
-                let value = meters.memory_used as f32 / total;
-                let used_gb = meters.memory_used as f64 / 1_073_741_824.;
-                let total_gb = meters.memory_total as f64 / 1_073_741_824.;
-                render_meter("RAM", "\u{e950}", value, format!("{used_gb:.1} / {total_gb:.1} GB"))
-            }
-            "network" => {
-                let received = meters.received.unwrap_or_default().max(0.) / 1_048_576.;
-                let sent = meters.sent.unwrap_or_default().max(0.) / 1_048_576.;
-                render_meter("Network", "\u{e774}", 0., format!("↓ {received:.1} · ↑ {sent:.1} MB/s"))
-            }
-            "battery" => battery_variant("Battery", "\u{e83f}", meters.battery),
-            "battery-core" => battery_variant("Battery Core", "\u{e83f}", meters.battery),
-            "battery-dots" => battery_variant("Battery Dots", "\u{e83f}", meters.battery),
-            "battery-gauge" => battery_variant("Battery Gauge", "\u{e83f}", meters.battery),
-            "battery-ring" => battery_variant("Battery Ring", "\u{e83f}", meters.battery),
-            _ => render_meter(name, "\u{e9d9}", 0., "Unknown meter".to_owned()),
-        }
+        render_snapshot(name, meters)
     }
 
     fn activate(_widget: String, _action: String) {}
@@ -246,6 +281,7 @@ mod tests {
                 }).collect::<Vec<_>>();
                 let mut expected = fixture();
                 if by_cpu {
+                    expected.retain(|p| p.cpu.is_finite() && (0.0..=1.0).contains(&p.cpu));
                     expected.sort_by(|a,b| b.cpu.total_cmp(&a.cpu));
                 } else {
                     expected.sort_by_key(|p| std::cmp::Reverse(p.memory));
@@ -258,4 +294,133 @@ mod tests {
             }
         }
     }
+
+    fn snapshot() -> Meters {
+        Meters {
+            cpu: Some(0.5),
+            memory_used: 1_073_741_824,
+            memory_total: 2_147_483_648,
+            battery: Some(Battery { percent: 42, plugged_in: true }),
+            received: Some(1_048_576.),
+            sent: Some(2_097_152.),
+        }
+    }
+
+    fn detail(nodes: &[Node]) -> &str {
+        nodes.iter().find_map(|node| match &node.kind {
+            NodeKind::Caption(value) => Some(value.as_str()),
+            NodeKind::Meter(meter) => Some(meter.label.as_str()),
+            _ => None,
+        }).expect("meter description")
+    }
+
+    fn fraction(nodes: &[Node]) -> f32 {
+        nodes.iter().find_map(|node| match &node.kind {
+            NodeKind::Progress(value) => Some(*value),
+            NodeKind::Meter(meter) => Some(meter.value),
+            _ => None,
+        }).expect("meter fraction")
+    }
+
+    fn check_meter(nodes: &[Node], description: &str, value: f32) {
+        assert_eq!(detail(nodes), description);
+        assert_eq!(fraction(nodes), value);
+        assert!(fraction(nodes).is_finite() && (0.0..=1.0).contains(&fraction(nodes)));
+    }
+
+    #[test]
+    fn cpu_initial_missing_and_invalid_are_not_reported_as_zero() {
+        let mut meters = snapshot();
+        meters.cpu = None;
+        check_meter(&render_snapshot("cpu", meters), "Waiting for first reading", 0.);
+        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.01, 1.01] {
+            let mut meters = snapshot();
+            meters.cpu = Some(value);
+            check_meter(&render_snapshot("cpu", meters), "Meter unavailable", 0.);
+        }
+        for (value, label) in [(0., "0%"), (-0., "0%"), (0.42, "42%"), (1., "100%")] {
+            let mut meters = snapshot();
+            meters.cpu = Some(value);
+            check_meter(&render_snapshot("cpu", meters), label, value);
+        }
+    }
+
+    #[test]
+    fn ram_zero_total_and_inconsistent_counts_are_not_reported_as_valid() {
+        for (used, total) in [(0, 0), (1, 0), (2, 1), (u64::MAX, u64::MAX - 1)] {
+            let mut meters = snapshot();
+            meters.memory_used = used;
+            meters.memory_total = total;
+            check_meter(&render_snapshot("ram", meters), "Meter unavailable", 0.);
+        }
+        check_meter(&render_snapshot("ram", snapshot()), "1.0 / 2.0 GB", 0.5);
+        let mut meters = snapshot();
+        meters.memory_used = 0;
+        check_meter(&render_snapshot("ram", meters), "0.0 / 2.0 GB", 0.);
+        let mut meters = snapshot();
+        meters.memory_used = meters.memory_total;
+        check_meter(&render_snapshot("ram", meters), "2.0 / 2.0 GB", 1.);
+    }
+
+    #[test]
+    fn network_initial_partial_and_invalid_rates_are_distinguished_from_idle() {
+        let cases = [
+            (None, None, "Waiting for first reading"),
+            (Some(0.), Some(0.), "↓ 0.0 · ↑ 0.0 MB/s"),
+            (Some(-0.), Some(-0.), "↓ 0.0 · ↑ 0.0 MB/s"),
+            (Some(0.), None, "↓ 0.0 · ↑ -- MB/s"),
+            (None, Some(1_048_576.), "↓ -- · ↑ 1.0 MB/s"),
+            (Some(f64::NAN), Some(f64::INFINITY), "↓ -- · ↑ -- MB/s"),
+            (Some(-1.), Some(0.), "↓ -- · ↑ 0.0 MB/s"),
+            (Some(1_048_576.), Some(2_097_152.), "↓ 1.0 · ↑ 2.0 MB/s"),
+        ];
+        for (received, sent, label) in cases {
+            let mut meters = snapshot();
+            meters.received = received;
+            meters.sent = sent;
+            check_meter(&render_snapshot("network", meters), label, 0.);
+        }
+    }
+
+    #[test]
+    fn battery_invalid_percentage_is_unavailable_without_losing_the_variant() {
+        let variants = ["battery", "battery-core", "battery-dots", "battery-gauge", "battery-ring"];
+        for (index, name) in variants.into_iter().enumerate() {
+            let mut meters = snapshot();
+            meters.battery = Some(Battery { percent: 255, plugged_in: true });
+            let nodes = render_snapshot(name, meters);
+            check_meter(&nodes, "Meter unavailable", 0.);
+            let valid = render_snapshot(name, snapshot());
+            check_meter(&valid, "42% · plugged in", 0.42);
+            for view in [&nodes, &valid] {
+                if index > 0 {
+                    assert!(matches!((&view[1].kind, index),
+                        (NodeKind::Meter(Meter { style: MeterStyle::Core, .. }), 1)
+                        | (NodeKind::Meter(Meter { style: MeterStyle::Dots, .. }), 2)
+                        | (NodeKind::Meter(Meter { style: MeterStyle::Gauge, .. }), 3)
+                        | (NodeKind::Meter(Meter { style: MeterStyle::Ring, .. }), 4)));
+                }
+            }
+        }
+        let mut meters = snapshot();
+        meters.battery = None;
+        check_meter(&render_snapshot("battery", meters), "No battery", 0.);
+    }
+
+    #[test]
+    fn top_cpu_excludes_invalid_values_but_ram_retains_the_same_processes() {
+        let fixture = || vec![
+            ProcessUsage { name: "invalid nan".into(), cpu: f32::NAN, memory: 50 },
+            ProcessUsage { name: "invalid high".into(), cpu: 1.1, memory: 60 },
+            ProcessUsage { name: "invalid negative".into(), cpu: -0.1, memory: 70 },
+            ProcessUsage { name: "idle".into(), cpu: 0., memory: 10 },
+        ];
+        let cpu: Vec<_> = top_processes(fixture(), true).into_iter().flatten().map(|p| p.name).collect();
+        assert_eq!(cpu, ["idle"]);
+        let ram: Vec<_> = top_processes(fixture(), false).into_iter().flatten().map(|p| p.name).collect();
+        assert_eq!(ram, ["invalid negative", "invalid high", "invalid nan"]);
+        let invalid_only = fixture().into_iter().filter(|p| p.cpu != 0.).collect();
+        assert!(top_processes(invalid_only, true).into_iter().all(|slot| slot.is_none()));
+    }
+
 }
