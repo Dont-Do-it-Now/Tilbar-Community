@@ -429,8 +429,10 @@ mod render_tests {
         }
         let done = timer_nodes("timer", view_configured(TimerKind::Timer, "running:100", 400, Some("300")));
         assert!(matches!(&done[5].kind, NodeKind::Text(value) if value == "00:00"));
-        assert!(matches!(&done[8].kind, NodeKind::Button(button) if button.action == "reset"));
-        assert_eq!(done.len(), 9);
+        assert!(matches!(&done[8].kind, NodeKind::Button(button) if button.action == "restart" && button.label == "Restart"));
+        assert!(matches!(&done[9].kind, NodeKind::Button(button) if button.action == "reset" && button.label == "Reset"));
+        assert_eq!(done[7].children, vec![8, 9]);
+        assert_eq!(done.len(), 10);
     }
 
     #[test]

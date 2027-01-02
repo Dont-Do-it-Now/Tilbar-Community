@@ -4,7 +4,7 @@ The live timer, stopwatch and pomodoro use one host-clock snapshot per
 render/action and save only user-driven transitions. Start begins timing,
 Pause freezes elapsed/remaining time, Resume continues it, Reset clears it.
 The stopwatch starts at 00:00, countdowns at their configured duration
-(1 minute or 25 minutes by default); a finished countdown offers an explicit Reset.
+(1 minute or 25 minutes by default); a finished countdown offers Restart and an explicit Reset.
 The old `running:<timestamp>` value is still understood and the old
 `stop` action maps to Pause. No new permission, external service,
 notification or background loop is added. The host
@@ -59,7 +59,8 @@ Both rendering and user actions read the same validated duration.
 A setting change applies to the elapsed seconds of the existing
 session; it does not reset the session or rewrite persisted state.
 A lower duration can therefore finish a running/paused countdown; Reset
-starts the next countdown with the configured duration. Existing
+returns to Ready and Restart immediately starts the next countdown with
+the configured duration. Existing
 `running:<timestamp>`, `running:<timestamp>:<prior_elapsed>` and
 `paused:<elapsed>` records stay compatible.
 
@@ -91,3 +92,40 @@ Verification on Rust 1.101.0, exact published source
 cargo test -p tilbar-community-productivity --locked --offline
 cargo build -p tilbar-community-productivity --target wasm32-unknown-unknown --release --locked --offline
 ```
+
+
+## Repeat a finished countdown
+
+After a Timer or Pomodoro completes, Restart starts a fresh countdown
+immediately at the current configured duration, and Reset remains
+available to return to Ready without starting. Previously repeating
+required Reset then Start (two actions and two state writes); the new
+path needs one action and one state write. Restart is only accepted
+while the current countdown is finished. A double-click, an expired
+button action after Reset, a longer duration setting or a reversed clock
+that makes the countdown unfinished will not restart an active session.
+Stopwatch retains all previous behavior. No additional timer, polling,
+state format, permission, or host call per render/action is introduced.
+
+Behavioral comparison: the pinned GNOME Clocks `timer-item.vala`
+above (GPL-2.0-or-later, blob `372ebccc5b9e4f6b53a4a2edbe7a7c39699af65a`)
+automatically returns a completed countdown to STOPPED with its
+original duration, ready for another start. Tilbar retains its explicit
+Finished state and adds the equivalent convenient repeat action,
+implemented independently using its own transition model.
+
+Verification against exact parent
+`b73f865d3aa75348539899c89816188e5c4749d9` (Rust 1.101.0):
+- Unchanged native WIT-backed productivity suite 23/23.
+- New/updated regression assertions 22/25 on baseline, failing
+  finished-state label and actual node/action expectations; 25/25 with
+  the implementation, including the previous media progress and
+  unavailable-session regressions.
+- Synthetic custom Timer/Pomodoro fixtures cover exact expiry, running
+  and paused persisted state, fresh timestamp, full duration, next
+  second, double-click rejection, Reset, stale action after duration
+  change, and Stopwatch rejection.
+- Actual locked offline Release Wasm build passes. No native Tilbar
+  desktop/storage/media session or device used. The action/write count
+  follows the pure transition and existing save-state path; it is not
+  a measured native latency or CPU improvement.

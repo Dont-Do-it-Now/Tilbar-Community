@@ -116,7 +116,7 @@ pub(crate) fn view_configured(kind: TimerKind, saved: &str, timestamp: u64, sett
     let detail = if kind == TimerKind::Stopwatch { "elapsed" } else { "remaining" };
 
     let (detail, primary_label, primary_action, show_reset) = if finished {
-        ("Finished".to_owned(), "Reset", "reset", false)
+        ("Finished".to_owned(), "Restart", "restart", true)
     } else {
         match state {
             State::Ready => ("Ready".to_owned(), "Start", "start", false),
@@ -136,6 +136,10 @@ pub(crate) fn transition_configured(kind: TimerKind, saved: &str, action: &str, 
     let finished = duration.is_some_and(|duration| elapsed >= duration);
     let next = match (action, state) {
         ("reset", _) => State::Ready,
+        // Revalidate completion at activation time. A duplicate click or
+        // a duration change that makes the old session unfinished must not
+        // restart a currently active countdown.
+        ("restart", _) if finished => State::Running { started_at: timestamp, prior_elapsed: 0 },
         ("start", State::Ready) => State::Running { started_at: timestamp, prior_elapsed: 0 },
         ("resume" | "start", State::Paused { elapsed }) if !finished =>
             State::Running { started_at: timestamp, prior_elapsed: elapsed },
@@ -189,8 +193,8 @@ mod tests {
         let resumed = transition(kind, &paused, "resume", 1100).unwrap();
         assert_eq!(view(kind, &resumed, 1115).value, "00:35");
         assert_eq!(view(kind, &resumed, 1150).value, "00:00");
-        assert_eq!(view(kind, &resumed, 1150).primary_label, "Reset");
-        assert!(!view(kind, &resumed, 1150).show_reset);
+        assert_eq!(view(kind, &resumed, 1150).primary_label, "Restart");
+        assert!(view(kind, &resumed, 1150).show_reset);
     }
 
     #[test]
@@ -205,6 +209,41 @@ mod tests {
         assert_eq!(view(kind, &completed, 10000).detail, "Finished");
         assert_eq!(transition(kind, &completed, "resume", 10000), None);
         assert_eq!(transition(kind, &completed, "reset", 10000).unwrap(), "");
+    }
+
+    #[test]
+    fn completed_countdowns_restart_once_with_current_duration() {
+        for (kind, setting, duration) in [
+            (TimerKind::Timer, Some("300"), 300),
+            (TimerKind::Pomodoro, Some("45"), 2700),
+        ] {
+            let now = 10_000;
+            for old in [format!("running:{}", now-duration), format!("paused:{duration}")] {
+                let done = view_configured(kind, &old, now, setting);
+                assert_eq!((done.detail.as_str(), done.primary_label, done.primary_action, done.show_reset),
+                    ("Finished", "Restart", "restart", true));
+                let next = transition_configured(kind, &old, "restart", now, setting).unwrap();
+                assert_eq!(next, "running:10000:0");
+                assert_eq!(view_configured(kind, &next, now, setting).value, format_duration(duration));
+                assert_eq!(view_configured(kind, &next, now+1, setting).value, format_duration(duration-1));
+                assert_eq!(transition_configured(kind, &next, "restart", now+1, setting), None);
+                assert_eq!(transition_configured(kind, &old, "reset", now, setting), Some(String::new()));
+            }
+        }
+    }
+
+    #[test]
+    fn restart_rejects_stale_non_finished_and_stopwatch_actions() {
+        for (kind, saved, setting) in [
+            (TimerKind::Timer, "", Some("60")),
+            (TimerKind::Timer, "running:100", Some("60")),
+            (TimerKind::Timer, "paused:10", Some("60")),
+            (TimerKind::Timer, "paused:90", Some("120")),
+            (TimerKind::Stopwatch, "running:0", None),
+            (TimerKind::Stopwatch, "paused:999", None),
+        ] {
+            assert_eq!(transition_configured(kind, saved, "restart", 110, setting), None);
+        }
     }
 
     #[test]
