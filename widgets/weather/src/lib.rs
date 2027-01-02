@@ -61,6 +61,11 @@ impl App {
     }
 
     fn render(&self, widget: &str) -> Vec<Node> {
+        let unit = if self.answer.is_some() && setting("unit").as_deref() == Some("fahrenheit") { "°F" } else { "°C" };
+        self.render_with_unit(widget, unit)
+    }
+
+    fn render_with_unit(&self, widget: &str, unit: &str) -> Vec<Node> {
         let Some((temperature, _, sky)) = &self.answer else {
             let title = match widget {
                 "today-forecast" => "Today & Forecast",
@@ -79,7 +84,6 @@ impl App {
                 Node { kind: NodeKind::Progress(0.), children: Vec::new() },
             ];
         };
-        let unit = if setting("unit").as_deref() == Some("fahrenheit") { "°F" } else { "°C" };
         let main = Node { kind: NodeKind::Text(format!("{temperature:.0}{unit}")), children: Vec::new() };
         let header = Node { kind: NodeKind::Row, children: vec![3, 4, 2, 7] };
         let title = Node {
@@ -92,7 +96,14 @@ impl App {
             children: Vec::new(),
         };
         let spacer = Node { kind: NodeKind::Spacer, children: Vec::new() };
-        let status = Node { kind: NodeKind::Caption(sky.clone()), children: Vec::new() };
+        // An earlier successful observation remains useful after a failed
+        // refresh, but it must not be presented as current weather.
+        let sky_caption = if self.error.is_some() {
+            format!("Last known · {sky} · Refresh failed")
+        } else {
+            sky.clone()
+        };
+        let status = Node { kind: NodeKind::Caption(sky_caption), children: Vec::new() };
         if widget == "today-forecast" {
             let forecast = self.forecast.map_or_else(
                 || "Forecast unavailable".to_owned(),
@@ -110,7 +121,7 @@ impl App {
             ]
         } else {
             vec![
-                Node { kind: NodeKind::Column, children: vec![1] },
+                Node { kind: NodeKind::Column, children: vec![1, 5] },
                 header,
                 main,
                 title,
@@ -165,5 +176,49 @@ mod tests {
             app.finish(2, Ok(Response { status: 200, body: r#"{"current":{"temperature_2m":10,"weather_code":0}}"#.into() }), 21);
             assert_eq!(app.answer.as_ref().map(|a| a.0), Some(10.0));
         });
+    }
+
+    fn visible_captions(nodes: &[Node]) -> Vec<&str> {
+        fn visit<'a>(nodes: &'a [Node], index: usize, captions: &mut Vec<&'a str>) {
+            let node = &nodes[index];
+            if let NodeKind::Caption(value) = &node.kind { captions.push(value); }
+            for &child in &node.children { visit(nodes, child as usize, captions); }
+        }
+        let mut captions = Vec::new();
+        visit(nodes, 0, &mut captions);
+        captions
+    }
+
+    #[test]
+    fn every_weather_variant_includes_visible_sky_status() {
+        let mut app = App::new();
+        app.pending = Some(1);
+        app.finish(1, Ok(Response { status: 200, body: r#"{"current":{"temperature_2m":25,"weather_code":0}}"#.into() }), 10);
+        for widget in ["weather-status", "today-forecast", "weather", "temperature"] {
+            let nodes = app.render_with_unit(widget, "°C");
+            assert!(visible_captions(&nodes).contains(&"Clear"), "{widget}");
+        }
+    }
+
+    #[test]
+    fn last_known_weather_is_labeled_after_failed_refresh_and_clears_on_success() {
+        let mut app = App::new();
+        app.pending = Some(1);
+        app.finish(1, Ok(Response { status: 200, body: r#"{"current":{"temperature_2m":25,"weather_code":0},"daily":{"temperature_2m_max":[30],"temperature_2m_min":[20]}}"#.into() }), 10);
+        app.pending = Some(2);
+        app.finish(2, Err("synthetic private provider detail".into()), 40);
+        assert_eq!(app.answer.as_ref().map(|a| a.0), Some(25.0));
+        for widget in ["weather-status", "today-forecast", "weather", "temperature"] {
+            let nodes = app.render_with_unit(widget, "°C");
+            let captions = visible_captions(&nodes);
+            assert!(captions.iter().any(|text| text.contains("Last known") && text.contains("Clear")), "{widget}: {captions:?}");
+            assert!(captions.iter().all(|text| !text.contains("synthetic private")), "{widget}");
+        }
+        app.pending = Some(3);
+        app.finish(3, Ok(Response { status: 200, body: r#"{"current":{"temperature_2m":12,"weather_code":3}}"#.into() }), 70);
+        let nodes = app.render_with_unit("weather-status", "°C");
+        assert!(visible_captions(&nodes).contains(&"Cloudy"));
+        assert!(visible_captions(&nodes).iter().all(|text| !text.contains("Last known")));
+        assert_eq!(app.answer.as_ref().map(|a| a.0), Some(12.0));
     }
 }
