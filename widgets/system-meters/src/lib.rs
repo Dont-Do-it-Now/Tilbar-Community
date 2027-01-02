@@ -160,15 +160,26 @@ fn top_processes(processes: Vec<ProcessUsage>, by_cpu: bool) -> [Option<ProcessU
 }
 
 fn render_processes(title: &str, glyph: &str, by_cpu: bool) -> Vec<Node> {
+    process_nodes(title, glyph, by_cpu, system_processes())
+}
+
+fn process_nodes(title: &str, glyph: &str, by_cpu: bool, observed: Result<Vec<ProcessUsage>, String>) -> Vec<Node> {
     let mut nodes = vec![column(Vec::new()), row(vec![2, 3, 4]), icon(glyph), text(title.to_owned()), spacer()];
     let mut children = vec![1];
-    let processes = system_processes().unwrap_or_default();
+    // Distinguish a failed host call, an observed empty list and a
+    // nonempty list with no valid CPU samples. Never show host error
+    // details in the desktop widget. RAM remains independently usable.
+    let (processes, empty_status) = match observed {
+        Err(_) => (Vec::new(), "Process list unavailable"),
+        Ok(processes) if processes.is_empty() => (processes, "No process data"),
+        Ok(processes) => (processes, if by_cpu { "CPU readings unavailable" } else { "No process data" }),
+    };
     for process in top_processes(processes, by_cpu).into_iter().flatten() {
         let start = nodes.len() as u32;
         let detail = if by_cpu {
             percent(process.cpu)
         } else {
-            format!("{:.1} GB", process.memory as f64 / 1_073_741_824.)
+            process_memory_detail(process.memory)
         };
         nodes.push(row(vec![start + 1, start + 2, start + 3, start + 4]));
         nodes.push(caption("•".to_owned()));
@@ -180,11 +191,25 @@ fn render_processes(title: &str, glyph: &str, by_cpu: bool) -> Vec<Node> {
     if children.len() == 1 {
         let start = nodes.len() as u32;
         nodes.push(row(vec![start + 1]));
-        nodes.push(caption("No process data".to_owned()));
+        nodes.push(caption(empty_status.to_owned()));
         children.push(start);
     }
     nodes[0].children = children;
     nodes
+}
+
+fn process_memory_detail(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    const UNITS: [&str; 7] = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024. && unit + 1 < UNITS.len() {
+        value /= 1024.;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
 }
 
 fn append_network_rate(output: &mut String, rate: Option<f64>) {
@@ -317,6 +342,73 @@ mod tests {
                     expected.into_iter().take(3).map(|p| p.name).collect::<Vec<_>>()
                 );
             }
+        }
+    }
+
+    fn process_captions(nodes: &[Node]) -> Vec<&str> {
+        nodes.iter().filter_map(|node| match &node.kind {
+            NodeKind::Caption(value) if value != "•" => Some(value.as_str()),
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn process_list_error_empty_and_invalid_cpu_are_distinct() {
+        for by_cpu in [false, true] {
+            let title = if by_cpu {"Top CPU"} else {"Top RAM"};
+            let unavailable = process_nodes(title, "", by_cpu, Err("synthetic private host detail".into()));
+            assert_eq!(process_captions(&unavailable), ["Process list unavailable"]);
+            assert!(!format!("{unavailable:?}").contains("synthetic private"));
+            let empty = process_nodes(title, "", by_cpu, Ok(vec![]));
+            assert_eq!(process_captions(&empty), ["No process data"]);
+        }
+        let invalid_cpu = || vec![ProcessUsage{name:"invalid".into(),cpu:f32::NAN,memory:1024}];
+        let invalid = process_nodes("Top CPU", "", true, Ok(invalid_cpu()));
+        assert_eq!(process_captions(&invalid), ["CPU readings unavailable"]);
+        let ram = process_nodes("Top RAM", "", false, Ok(invalid_cpu()));
+        assert_eq!(process_captions(&ram), ["1.0 KiB"]);
+        let genuine_zero = process_nodes("Top CPU", "", true,
+            Ok(vec![ProcessUsage{name:"idle".into(),cpu:0.,memory:0}]));
+        assert_eq!(process_captions(&genuine_zero), ["0%"]);
+    }
+
+    #[test]
+    fn process_memory_uses_adaptive_units_without_false_zero() {
+        let nodes = process_nodes("Top RAM", "", false, Ok(vec![
+            ProcessUsage {name:"small".into(),cpu:0.,memory:64},
+            ProcessUsage {name:"medium".into(),cpu:0.,memory:2_097_152},
+            ProcessUsage {name:"large".into(),cpu:0.,memory:1_073_741_824},
+        ]));
+        assert_eq!(process_captions(&nodes), ["1.0 GiB", "2.0 MiB", "64 B"]);
+        let zero = process_nodes("Top RAM", "", false, Ok(vec![ProcessUsage{name:"zero".into(),cpu:0.,memory:0}]));
+        assert_eq!(process_captions(&zero), ["0 B"]);
+    }
+
+    #[test]
+    fn process_memory_boundaries_and_render_tree_are_valid() {
+        for (bytes, expected) in [
+            (0, "0 B"), (1, "1 B"), (1023, "1023 B"), (1024, "1.0 KiB"),
+            (1 << 20, "1.0 MiB"), (1 << 30, "1.0 GiB"), (1 << 40, "1.0 TiB"),
+            (1 << 50, "1.0 PiB"), (1 << 60, "1.0 EiB"), (u64::MAX, "16.0 EiB"),
+        ] {
+            assert_eq!(process_memory_detail(bytes), expected);
+        }
+        for nodes in [
+            process_nodes("Top RAM", "", false, Err("private".into())),
+            process_nodes("Top RAM", "", false, Ok(vec![])),
+            process_nodes("Top CPU", "", true, Ok(vec![ProcessUsage{name:"invalid".into(),cpu:f32::NAN,memory:0}])),
+            process_nodes("Top RAM", "", false, Ok((0..4).map(|i| ProcessUsage{name:i.to_string(),cpu:0.,memory:i}).collect())),
+        ] {
+            let mut parents = vec![0usize; nodes.len()];
+            for (i, node) in nodes.iter().enumerate() {
+                for &child in &node.children {
+                    let child = child as usize;
+                    assert!(child > i && child < nodes.len());
+                    parents[child] += 1;
+                }
+            }
+            assert_eq!(parents[0], 0);
+            assert!(parents[1..].iter().all(|&count| count == 1));
         }
     }
 

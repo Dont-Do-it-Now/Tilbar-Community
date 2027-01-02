@@ -95,3 +95,42 @@ and locked Release wasm32-unknown-unknown build of all six packages
 passed, including prior developer and productivity tests. Synthetic
 snapshots only; no live host network reading, device or native
 desktop runtime tested, and no deployment or release.
+
+## Process list availability and memory detail
+
+The actual WIT `system-processes` import returns Result rather
+than a bare list. Previously the widget converted any host failure
+to an empty vector and showed the same No process data caption for
+an observed empty process list, an unsuccessful read, or a nonempty
+list with no valid CPU fractions. The pure Result-backed renderer
+now shows Process list unavailable for failed reads (without raw
+host diagnostics), preserves No process data for an observed empty
+list, and distinguishes CPU readings unavailable when all observed
+CPU fractions are invalid. Genuine zero CPU is still 0%; Top RAM
+independently ranks the same processes even if their CPU is invalid.
+The stable top-three ranking and row layout remain unchanged.
+
+The prior RAM process detail divided the u64 memory quantity by
+1,073,741,824 and labeled it GB, producing 0.0 GB even for nonzero
+small processes. Preserve the existing byte interpretation, display
+exact bytes below 1 KiB and independently scale each visible row
+through IEC KiB/MiB/GiB/TiB/PiB/EiB above that. Real memory zero
+is 0 B, not a missing measurement. No new meter call, process access,
+permissions, network, timer, dependency or system command. The
+overall RAM used/total meter is unchanged.
+
+Exact parent `ffd6f3ac550c076a8b821311916aa2cd63699891`; prior
+meter source blob `da2c5fb0015248460b21da52b5a510ca0e23b48a`,
+unchanged WIT blob `1f1e6468894a838aa4e3f4886fa3443cddc21e47`.
+Actual native WIT-backed meter tests 8/8 original, pure renderer
+seam with new regressions red 8/10 (failed read reported empty;
+2 MiB and 64 B both 0.0 GB), candidate 11/11. New tests also cover
+all-invalid CPU versus RAM, valid CPU/memory zero, all IEC unit
+boundaries and u64 maximum, exact child tree indices. Previous
+stable top-three comparison and adaptive network labels retained.
+
+Full locked offline workspace 55/55 native tests and Release
+wasm32-unknown-unknown build of all six packages pass, including
+all prior developer and productivity tests. Synthetic Result
+fixtures only; no actual host process list/device/native desktop
+or network read. No measured latency or CPU improvement claimed.
