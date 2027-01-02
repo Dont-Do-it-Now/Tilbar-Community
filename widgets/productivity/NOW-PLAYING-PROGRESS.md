@@ -76,3 +76,80 @@ saves 100 allocated bytes per valid-position render (1300→1200 and
 sub-microsecond median cost versus old position-ignoring renderer.
 These are synthetic node-building measurements, not real host layout,
 idle CPU, player integration or whole-app resource measurements.
+
+## Distinguish unavailable playback from an empty session
+
+The host's WIT `media-now` returns a result containing an optional
+media object. The previous widget collapsed a read failure and an
+empty response, labeled both “No media playing / Windows media session
+unavailable,” and provided a Play button despite having no visible
+player. It now explicitly distinguishes:
+
+- successful read, no media: **No media playing / No active media session**;
+- unsuccessful read: **Media session unavailable / Playback information unavailable**.
+
+Neither state shows a playback control or fabricated progress. Raw
+provider diagnostic strings are not rendered in the desktop widget.
+Available media retains its exact prior title, artist/application,
+optional progress and Play/Pause nodes/actions. A previously available
+player can still disappear asynchronously; the host remains
+authoritative when an existing button action is dispatched.
+
+The same pinned KDE Plasma comparator above also uses
+[main.qml](https://github.com/KDE/plasma-workspace/blob/53747516c377947afef1213952d5a21f119e9a0f/applets/mediacontroller/main.qml)
+blob `8b09df155865754b9c2f7e034ea7f2f95710482c` (LGPL-2.0-or-later)
+to derive playback capabilities from the current player, defaulting
+to false when there is no player. Its expanded UI conditions the
+Play/Pause control on reported capability. Tilbar independently
+suppresses controls for no readable media; it does not introduce
+capability fields or copy the comparator code.
+
+The existing extension manifest grants media read and windows access,
+but does not list the WIT contract's separate media-control
+permission. This candidate does not broaden existing privileges or
+claim that active Play/Pause actions work in an installed host.
+The pre-existing active action dispatch is unchanged. No live media
+control, network request, new permissions, dependency or deployment.
+
+### Verification
+
+Exact R21 baseline `3aa1b269a413aa7076476da81acd1dfe9661e842`,
+Rust 1.101.0: new no-session regression failed (21/22), final two
+result-state tests and existing suite pass 23/23. Actual WIT-backed
+nodes validate both variants, empty/error text, no action/progress,
+private diagnostic omission, and active output parity. Actual locked
+offline Wasm32 Release build succeeds. A real desktop/player and its
+permission gate were not exercised.
+
+Actual prior/current native WIT renderer Release CPU7, 31 alternating
+samples of 2,000 synthetic renders, fixture preparation excluded.
+Full exact active node tree equality across cases 1–4. Empty and error
+states intentionally differ. P50/P95/P99 µs and allocator bytes/calls
+per render. Cases: 0 empty, 1 absent position/no artist, 2 zero length,
+3 valid short, 4 valid long, 5 provider error.
+
+Final:
+```
+test media_bench::bench_progress ... case=0 µs P50/P95/P99 0.2629/0.9166/0.9465 -> 0.2412/0.3359/0.3696, bytes 867->749, allocations 9->7
+case=1 µs P50/P95/P99 0.2952/0.5699/0.7512 -> 0.2882/0.5125/0.7545, bytes 820->820, allocations 7->7
+case=2 µs P50/P95/P99 0.3474/0.4679/0.4928 -> 0.3957/0.5538/1.0004, bytes 876->876, allocations 10->10
+case=3 µs P50/P95/P99 0.6888/0.9969/1.5074 -> 0.8210/1.2930/1.2986, bytes 1200->1200, allocations 13->13
+case=4 µs P50/P95/P99 0.8963/1.3767/1.4161 -> 0.9179/1.1186/1.3102, bytes 1232->1232, allocations 14->14
+case=5 µs P50/P95/P99 0.2637/0.4708/0.6669 -> 0.2450/0.4748/0.5082, bytes 867->767, allocations 9->7
+```
+
+Repeat:
+```
+test media_bench::bench_progress ... case=0 µs P50/P95/P99 0.2198/0.3242/0.3477 -> 0.2219/0.3193/0.3207, bytes 867->749, allocations 9->7
+case=1 µs P50/P95/P99 0.3555/0.6547/0.6884 -> 0.2829/1.0852/1.2375, bytes 820->820, allocations 7->7
+case=2 µs P50/P95/P99 0.4757/0.7608/1.3229 -> 0.4766/0.9217/0.9502, bytes 876->876, allocations 10->10
+case=3 µs P50/P95/P99 0.9621/18.6323/29.8228 -> 1.1268/3.1444/25.3948, bytes 1200->1200, allocations 13->13
+case=4 µs P50/P95/P99 1.0972/2.8466/10.7378 -> 0.9458/2.6524/17.4040, bytes 1232->1232, allocations 14->14
+case=5 µs P50/P95/P99 0.3191/0.5282/0.8291 -> 0.2509/0.4366/0.6807, bytes 867->767, allocations 9->7
+```
+
+Empty and error state allocation drops by 118 and 100 bytes
+respectively (two fewer allocations per render). Active node
+allocation and actions are unchanged; medians vary by small absolute
+sub-microsecond amounts, and shared-machine tails are noisy.
+No universal runtime performance or idle CPU claim.

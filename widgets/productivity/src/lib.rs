@@ -143,7 +143,16 @@ fn text_state_nodes(widget: &str, saved: String) -> Vec<Node> {
 }
 
 fn now_playing(compact: bool) -> Vec<Node> {
-    now_playing_nodes(compact, media_now().ok().flatten())
+    now_playing_result_nodes(compact, media_now())
+}
+
+fn now_playing_result_nodes(compact: bool, observed: Result<Option<Media>, String>) -> Vec<Node> {
+    match observed {
+        Ok(media) => now_playing_nodes(compact, media),
+        // Do not conflate an unsuccessful read with an empty player list,
+        // or expose provider error text in a persistent desktop widget.
+        Err(_) => unavailable_media_nodes(compact, true),
+    }
 }
 
 // Host positions are seconds. Unknown length is not zero progress, and
@@ -166,19 +175,31 @@ fn media_progress(position: MediaPosition) -> Option<(f32, String)> {
     Some((value, label))
 }
 
+fn unavailable_media_nodes(compact: bool, failed: bool) -> Vec<Node> {
+    // Deliberately separate the no-player layout from the active layout.
+    // There is no player here to receive a Play/Pause action.
+    vec![
+        column(vec![1, 6]),
+        row(vec![2, 3, 4, 5]),
+        icon(icon_for(if compact { "now-playing-bar" } else { "now-playing" })),
+        text(if compact { "Now Playing Bar" } else { "Now Playing" }),
+        spacer(),
+        text(if failed { "Media session unavailable" } else { "No media playing" }),
+        caption(if failed { "Playback information unavailable" } else { "No active media session" }),
+    ]
+}
+
 fn now_playing_nodes(compact: bool, media: Option<Media>) -> Vec<Node> {
-    let (title, detail, action, position) = match media {
-        Some(media) => {
-            let detail = if media.artist.is_empty() {
-                media.app
-            } else {
-                format!("{} · {}", media.artist, media.app)
-            };
-            let action = if media.playing { "pause" } else { "play" };
-            (media.title, detail, action, media.position.and_then(media_progress))
-        }
-        None => ("No media playing".to_owned(), "Windows media session unavailable".to_owned(), "play", None),
+    let Some(media) = media else {
+        return unavailable_media_nodes(compact, false);
     };
+    let detail = if media.artist.is_empty() {
+        media.app
+    } else {
+        format!("{} · {}", media.artist, media.app)
+    };
+    let action = if media.playing { "pause" } else { "play" };
+    let position = media.position.and_then(media_progress);
     let mut nodes = Vec::with_capacity(if position.is_some() { 11 } else { 8 });
     nodes.extend([
         column(if position.is_some() { vec![1, 6, 7, 8] } else { vec![1, 6, 7] }),
@@ -186,7 +207,7 @@ fn now_playing_nodes(compact: bool, media: Option<Media>) -> Vec<Node> {
         icon(icon_for(if compact { "now-playing-bar" } else { "now-playing" })),
         text(if compact { "Now Playing Bar" } else { "Now Playing" }),
         spacer(),
-        text(title),
+        text(media.title),
         caption(detail),
     ]);
     if let Some((value, label)) = position {
@@ -365,7 +386,7 @@ mod render_tests {
     }
 
     #[test]
-    fn now_playing_preserves_display_and_actions_for_media_and_absence() {
+    fn now_playing_preserves_display_and_actions_for_available_media() {
         for compact in [false, true] {
             for (artist, playing, detail, action, label) in [
                 ("", false, "Synthetic player", "play", "Play"),
@@ -376,10 +397,7 @@ mod render_tests {
                 assert!(matches!(&nodes[6].kind, NodeKind::Caption(value) if value == detail));
                 assert!(matches!(&nodes[7].kind, NodeKind::Button(button) if button.action == action && button.label == label));
             }
-            let nodes = now_playing_nodes(compact, None);
-            assert!(matches!(&nodes[5].kind, NodeKind::Text(value) if value == "No media playing"));
-            assert!(matches!(&nodes[6].kind, NodeKind::Caption(value) if value == "Windows media session unavailable"));
-            assert!(matches!(&nodes[7].kind, NodeKind::Button(button) if button.action == "play"));
+
         }
     }
 
@@ -462,6 +480,39 @@ mod render_tests {
             let nodes = now_playing_nodes(compact, Some(paused));
             assert!(matches!(nodes[7].kind, NodeKind::Progress(value) if value == 0.5));
             assert!(matches!(&nodes[10].kind, NodeKind::Button(button) if button.action == "play"));
+        }
+    }
+
+    #[test]
+    fn absent_media_has_no_unsupported_play_action() {
+        for compact in [false, true] {
+            let nodes = now_playing_nodes(compact, None);
+            assert!(matches!(&nodes[5].kind, NodeKind::Text(value) if value == "No media playing"));
+            assert!(matches!(&nodes[6].kind, NodeKind::Caption(value) if value == "No active media session"));
+            assert_eq!(nodes.len(), 7);
+            assert_eq!(nodes[0].children, vec![1, 6]);
+            assert!(!nodes.iter().any(|n| matches!(&n.kind, NodeKind::Button(_) | NodeKind::Progress(_))));
+        }
+    }
+
+    #[test]
+    fn media_read_failure_is_distinct_safe_and_has_no_controls() {
+        for compact in [false, true] {
+            let absent = now_playing_result_nodes(compact, Ok(None));
+            assert!(matches!(&absent[5].kind, NodeKind::Text(value) if value == "No media playing"));
+            assert!(matches!(&absent[6].kind, NodeKind::Caption(value) if value == "No active media session"));
+
+            let failed = now_playing_result_nodes(compact, Err("synthetic private backend detail".into()));
+            assert!(matches!(&failed[5].kind, NodeKind::Text(value) if value == "Media session unavailable"));
+            assert!(matches!(&failed[6].kind, NodeKind::Caption(value) if value == "Playback information unavailable"));
+            assert_eq!(failed.len(), 7);
+            assert_eq!(failed[0].children, vec![1, 6]);
+            assert!(!failed.iter().any(|n| matches!(&n.kind, NodeKind::Button(_) | NodeKind::Progress(_))));
+            assert!(!format!("{failed:?}").contains("synthetic private backend detail"));
+
+            let active = now_playing_result_nodes(compact, Ok(Some(media("Artist", true))));
+            assert!(matches!(&active[7].kind, NodeKind::Button(button) if button.action == "pause"));
+            assert_eq!(format!("{active:?}"), format!("{:?}", now_playing_nodes(compact, Some(media("Artist", true)))));
         }
     }
 
