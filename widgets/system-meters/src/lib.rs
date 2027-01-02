@@ -187,20 +187,45 @@ fn render_processes(title: &str, glyph: &str, by_cpu: bool) -> Vec<Node> {
     nodes
 }
 
+fn append_network_rate(output: &mut String, rate: Option<f64>) {
+    use std::fmt::Write;
+    let Some(mut value) = rate.filter(|value| value.is_finite() && *value >= 0.) else {
+        output.push_str("--");
+        return;
+    };
+    if value == 0. {
+        output.push_str("0 B/s");
+        return;
+    }
+    // A positive sub-tenth reading must not be displayed as idle.
+    if value < 0.1 {
+        output.push_str("<0.1 B/s");
+        return;
+    }
+    const UNITS: [&str; 7] = ["B/s", "KiB/s", "MiB/s", "GiB/s", "TiB/s", "PiB/s", "EiB/s"];
+    let mut unit = 0;
+    while value >= 1024. && unit + 1 < UNITS.len() {
+        value /= 1024.;
+        unit += 1;
+    }
+    // Bound the caption even for an implausibly huge but finite host value.
+    if value >= 1e6 {
+        let _ = write!(output, "{value:.1e} {}", UNITS[unit]);
+    } else {
+        let _ = write!(output, "{value:.1} {}", UNITS[unit]);
+    }
+}
+
 fn network_detail(received: Option<f64>, sent: Option<f64>) -> String {
     if received.is_none() && sent.is_none() {
         return "Waiting for first reading".to_owned();
     }
-    let rate = |value: Option<f64>| {
-        value.filter(|value| value.is_finite() && *value >= 0.)
-            .map(|value| if value == 0. { 0. } else { value / 1_048_576. })
-    };
-    match (rate(received), rate(sent)) {
-        (Some(received), Some(sent)) => format!("↓ {received:.1} · ↑ {sent:.1} MB/s"),
-        (Some(received), None) => format!("↓ {received:.1} · ↑ -- MB/s"),
-        (None, Some(sent)) => format!("↓ -- · ↑ {sent:.1} MB/s"),
-        (None, None) => "↓ -- · ↑ -- MB/s".to_owned(),
-    }
+    let mut detail = String::with_capacity(48);
+    detail.push_str("↓ ");
+    append_network_rate(&mut detail, received);
+    detail.push_str(" · ↑ ");
+    append_network_rate(&mut detail, sent);
+    detail
 }
 
 fn render_snapshot(name: &str, meters: Meters) -> Vec<Node> {
@@ -366,13 +391,13 @@ mod tests {
     fn network_initial_partial_and_invalid_rates_are_distinguished_from_idle() {
         let cases = [
             (None, None, "Waiting for first reading"),
-            (Some(0.), Some(0.), "↓ 0.0 · ↑ 0.0 MB/s"),
-            (Some(-0.), Some(-0.), "↓ 0.0 · ↑ 0.0 MB/s"),
-            (Some(0.), None, "↓ 0.0 · ↑ -- MB/s"),
-            (None, Some(1_048_576.), "↓ -- · ↑ 1.0 MB/s"),
-            (Some(f64::NAN), Some(f64::INFINITY), "↓ -- · ↑ -- MB/s"),
-            (Some(-1.), Some(0.), "↓ -- · ↑ 0.0 MB/s"),
-            (Some(1_048_576.), Some(2_097_152.), "↓ 1.0 · ↑ 2.0 MB/s"),
+            (Some(0.), Some(0.), "↓ 0 B/s · ↑ 0 B/s"),
+            (Some(-0.), Some(-0.), "↓ 0 B/s · ↑ 0 B/s"),
+            (Some(0.), None, "↓ 0 B/s · ↑ --"),
+            (None, Some(1_048_576.), "↓ -- · ↑ 1.0 MiB/s"),
+            (Some(f64::NAN), Some(f64::INFINITY), "↓ -- · ↑ --"),
+            (Some(-1.), Some(0.), "↓ -- · ↑ 0 B/s"),
+            (Some(1_048_576.), Some(2_097_152.), "↓ 1.0 MiB/s · ↑ 2.0 MiB/s"),
         ];
         for (received, sent, label) in cases {
             let mut meters = snapshot();
@@ -380,6 +405,33 @@ mod tests {
             meters.sent = sent;
             check_meter(&render_snapshot("network", meters), label, 0.);
         }
+    }
+
+    #[test]
+    fn network_rates_show_low_traffic_and_independent_iec_units() {
+        let cases = [
+            (Some(64.), Some(2048.), "↓ 64.0 B/s · ↑ 2.0 KiB/s"),
+            (Some(0.04), Some(1_048_576.), "↓ <0.1 B/s · ↑ 1.0 MiB/s"),
+            (Some(0.1), Some(1_073_741_824.), "↓ 0.1 B/s · ↑ 1.0 GiB/s"),
+            (Some(1024.), Some(1023.), "↓ 1.0 KiB/s · ↑ 1023.0 B/s"),
+            (Some(f64::MIN_POSITIVE), Some(f64::NAN), "↓ <0.1 B/s · ↑ --"),
+            (Some(1024_f64.powi(4)), Some(1024_f64.powi(5)), "↓ 1.0 TiB/s · ↑ 1.0 PiB/s"),
+            (Some(1024_f64.powi(6)), Some(-1.), "↓ 1.0 EiB/s · ↑ --"),
+        ];
+        for (received, sent, expected) in cases {
+            let mut meters = snapshot();
+            meters.received = received;
+            meters.sent = sent;
+            check_meter(&render_snapshot("network", meters), expected, 0.);
+        }
+    }
+
+    #[test]
+    fn network_extreme_finite_caption_is_bounded_and_not_zero() {
+        let detail = network_detail(Some(f64::MAX), Some(f64::MAX));
+        assert!(detail.len() < 80);
+        assert!(detail.contains("EiB/s"));
+        assert!(!detail.contains("0 B/s"));
     }
 
     #[test]
