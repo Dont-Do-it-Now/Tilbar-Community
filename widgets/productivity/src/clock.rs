@@ -10,10 +10,17 @@ pub(crate) fn parts(timestamp: u64) -> (u64, u64, u64) {
     (seconds / HOUR, (seconds % HOUR) / MINUTE, seconds % MINUTE)
 }
 
-fn clock_at(timestamp: u64, offset_hours: i64) -> String {
+fn append_clock_at(output: &mut String, timestamp: u64, offset_hours: i64) {
     let shifted = ((timestamp % DAY) as i64 + offset_hours * HOUR as i64)
         .rem_euclid(DAY as i64) as u64;
-    format!("{:02}:{:02}", shifted / HOUR, (shifted % HOUR) / MINUTE)
+    let hours = (shifted / HOUR) as u8;
+    let minutes = ((shifted % HOUR) / MINUTE) as u8;
+    // Values are constrained to two decimal digits by the day/hour modulo.
+    output.push(char::from(b'0' + hours / 10));
+    output.push(char::from(b'0' + hours % 10));
+    output.push(':');
+    output.push(char::from(b'0' + minutes / 10));
+    output.push(char::from(b'0' + minutes % 10));
 }
 
 fn civil_date(timestamp: u64) -> (i64, i64, i64) {
@@ -59,12 +66,16 @@ fn eastern_offset(timestamp: u64) -> i64 {
 }
 
 pub(crate) fn world_summary(timestamp: u64) -> String {
-    format!(
-        "UTC {} · Tokyo {} · New York {}",
-        clock_at(timestamp, 0),
-        clock_at(timestamp, 9),
-        clock_at(timestamp, eastern_offset(timestamp)),
-    )
+    // All zone values are five ASCII bytes, so the full label can be
+    // constructed in one allocation without per-zone formatted strings.
+    let mut output = String::with_capacity("UTC 00:00 · Tokyo 00:00 · New York 00:00".len());
+    output.push_str("UTC ");
+    append_clock_at(&mut output, timestamp, 0);
+    output.push_str(" · Tokyo ");
+    append_clock_at(&mut output, timestamp, 9);
+    output.push_str(" · New York ");
+    append_clock_at(&mut output, timestamp, eastern_offset(timestamp));
+    output
 }
 
 #[cfg(test)]
@@ -88,6 +99,28 @@ mod tests {
         assert_eq!(world_summary(1772953200), "UTC 07:00 · Tokyo 16:00 · New York 03:00");
         assert_eq!(world_summary(1793512740), "UTC 05:59 · Tokyo 14:59 · New York 01:59");
         assert_eq!(world_summary(1793512800), "UTC 06:00 · Tokyo 15:00 · New York 01:00");
+    }
+
+    #[test]
+    fn summary_matches_previous_format_across_full_timestamp_range() {
+        fn previous_at(timestamp: u64, offset_hours: i64) -> String {
+            let shifted = ((timestamp % DAY) as i64 + offset_hours * HOUR as i64)
+                .rem_euclid(DAY as i64) as u64;
+            format!("{:02}:{:02}", shifted / HOUR, (shifted % HOUR) / MINUTE)
+        }
+        let mut seed = 20270102u64;
+        for timestamp in [0, 59, 60, 86_399, 86_400, u64::MAX]
+            .into_iter()
+            .chain((0..20_000).map(|_| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                seed
+            }))
+        {
+            let expected = format!("UTC {} · Tokyo {} · New York {}",
+                previous_at(timestamp, 0), previous_at(timestamp, 9),
+                previous_at(timestamp, eastern_offset(timestamp)));
+            assert_eq!(world_summary(timestamp), expected);
+        }
     }
 
     #[test]
