@@ -168,18 +168,26 @@ fn now_playing_nodes(compact: bool, media: Option<Media>) -> Vec<Node> {
 }
 
 fn window_list(compact: bool) -> Vec<Node> {
-    let titles = windows()
-        .ok()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|window| !window.title.is_empty())
-        .take(3)
-        .map(|window| window.title)
-        .collect::<Vec<_>>();
-    let detail = if titles.is_empty() {
-        "No visible windows".to_owned()
-    } else {
-        titles.join(" · ")
+    window_list_nodes(compact, windows())
+}
+
+fn window_list_nodes(compact: bool, observed: Result<Vec<WindowInfo>, String>) -> Vec<Node> {
+    let detail = match observed {
+        Err(_) => "Window list unavailable".to_owned(),
+        Ok(windows) => {
+            let mut titles = windows.into_iter()
+                .filter(|window| !window.title.is_empty())
+                .take(3)
+                .map(|window| window.title)
+                .collect::<Vec<_>>();
+            // The list owns these strings already. A single title needs
+            // neither a join nor a copy; keep multi-title joining unchanged.
+            match titles.len() {
+                0 => "No visible windows".to_owned(),
+                1 => titles.pop().unwrap(),
+                _ => titles.join(" · "),
+            }
+        }
     };
     vec![
         column(vec![1]),
@@ -241,6 +249,52 @@ export!(Productivity);
 #[cfg(test)]
 mod render_tests {
     use super::*;
+
+    fn fixture_window(title: String) -> WindowInfo {
+        WindowInfo { id: 0, title, app: "fixture app".into(), display: 0,
+            workspace: None, minimized: false, focused: false }
+    }
+
+    fn window_caption(nodes: &[Node]) -> &str {
+        match &nodes[5].kind { NodeKind::Caption(value) => value, _ => panic!("window caption") }
+    }
+
+    #[test]
+    fn unavailable_window_list_is_not_reported_as_empty() {
+        for compact in [false, true] {
+            let empty = window_list_nodes(compact, Ok(vec![]));
+            assert_eq!(window_caption(&empty), "No visible windows");
+            let failed = window_list_nodes(compact, Err("synthetic-private-diagnostic".into()));
+            assert_eq!(window_caption(&failed), "Window list unavailable");
+        }
+    }
+
+    #[test]
+    fn window_list_preserves_first_three_nonempty_titles_and_variant() {
+        for compact in [false, true] {
+            let windows = ["", "한글", " ", "", "🙂·fixture", "ignored"].into_iter()
+                .map(|title| fixture_window(title.into())).collect();
+            let nodes = window_list_nodes(compact, Ok(windows));
+            assert_eq!(window_caption(&nodes), "한글 ·   · 🙂·fixture");
+            assert!(matches!(&nodes[3].kind, NodeKind::Text(title)
+                if title == if compact {"Recently Opened"} else {"Apps"}));
+            let two = window_list_nodes(compact, Ok(vec![fixture_window("one".into()), fixture_window("two".into())]));
+            assert_eq!(window_caption(&two), "one · two");
+            let blanks = window_list_nodes(compact, Ok(vec![fixture_window(String::new())]));
+            assert_eq!(window_caption(&blanks), "No visible windows");
+        }
+    }
+
+    #[test]
+    fn single_window_title_moves_directly_to_caption() {
+        let title = "Synthetic 한글 🙂".repeat(2048);
+        let original = title.as_ptr();
+        let length = title.len();
+        let nodes = window_list_nodes(false, Ok(vec![fixture_window(title)]));
+        let actual = window_caption(&nodes);
+        assert_eq!(actual.len(), length);
+        assert_eq!(actual.as_ptr(), original, "owned title was unnecessarily copied");
+    }
 
     #[test]
     fn note_and_todo_preserve_exact_text_placeholder_caption_and_actions() {
