@@ -99,7 +99,11 @@ mod timer_state;
 
 fn timer(widget: &str) -> Vec<Node> {
     let kind = timer_state::TimerKind::from_widget(widget);
-    let view = timer_state::view(kind, &load_state(), now());
+    let configured = kind.setting_key().and_then(setting);
+    timer_nodes(widget, timer_state::view_configured(kind, &load_state(), now(), configured.as_deref()))
+}
+
+fn timer_nodes(widget: &str, view: timer_state::TimerView) -> Vec<Node> {
     let mut nodes = vec![
         column(vec![1, 6, 7]),
         row(vec![2, 3, 4, 5]),
@@ -219,7 +223,8 @@ impl Guest for Productivity {
         let name = widget.rsplit('.').next().unwrap_or(widget.as_str());
         if matches!(name, "timer" | "stopwatch" | "pomodoro") {
             let kind = timer_state::TimerKind::from_widget(name);
-            if let Some(state) = timer_state::transition(kind, &load_state(), &action, now()) {
+            let configured = kind.setting_key().and_then(setting);
+            if let Some(state) = timer_state::transition_configured(kind, &load_state(), &action, now(), configured.as_deref()) {
                 let _ = save_state(&state);
             }
         } else if matches!(name, "todos" | "notes") {
@@ -360,4 +365,27 @@ mod render_tests {
         let NodeKind::Caption(detail) = &nodes[6].kind else { panic!("caption") };
         assert_eq!(detail.as_ptr(), source, "application label was cloned");
     }
+    #[test]
+    fn configured_timer_node_values_and_actions_match_state() {
+        use timer_state::{TimerKind, view_configured};
+        for (widget, kind, setting, expected) in [
+            ("timer", TimerKind::Timer, Some("300"), "05:00"),
+            ("pomodoro", TimerKind::Pomodoro, Some("45"), "45:00"),
+            ("stopwatch", TimerKind::Stopwatch, None, "00:00"),
+        ] {
+            let ready = timer_nodes(widget, view_configured(kind, "", 100, setting));
+            assert!(matches!(&ready[5].kind, NodeKind::Text(value) if value == expected));
+            assert!(matches!(&ready[8].kind, NodeKind::Button(button) if button.action == "start"));
+            let running = timer_nodes(widget, view_configured(kind, "running:100", 101, setting));
+            assert!(matches!(&running[8].kind, NodeKind::Button(button) if button.action == "pause"));
+            assert!(matches!(&running[9].kind, NodeKind::Button(button) if button.action == "reset"));
+            let paused = timer_nodes(widget, view_configured(kind, "paused:1", 101, setting));
+            assert!(matches!(&paused[8].kind, NodeKind::Button(button) if button.action == "resume"));
+        }
+        let done = timer_nodes("timer", view_configured(TimerKind::Timer, "running:100", 400, Some("300")));
+        assert!(matches!(&done[5].kind, NodeKind::Text(value) if value == "00:00"));
+        assert!(matches!(&done[8].kind, NodeKind::Button(button) if button.action == "reset"));
+        assert_eq!(done.len(), 9);
+    }
+
 }

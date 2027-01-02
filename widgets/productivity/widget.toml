@@ -54,7 +54,7 @@ height = 154
 [[widget]]
 name = "timer"
 label = { en = "Timer" }
-description = { en = "A persisted, interactive live timer." }
+description = { en = "A persisted, interactive live timer with configurable duration." }
 refresh_seconds = 1
 width = 458
 height = 154
@@ -70,7 +70,7 @@ height = 154
 [[widget]]
 name = "pomodoro"
 label = { en = "Pomodoro" }
-description = { en = "A persisted 25-minute focus timer." }
+description = { en = "A persisted focus timer (25 minutes by default)." }
 refresh_seconds = 1
 width = 486
 height = 154

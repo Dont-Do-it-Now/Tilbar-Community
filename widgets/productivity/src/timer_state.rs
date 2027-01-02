@@ -19,12 +19,34 @@ impl TimerKind {
         }
     }
 
-    fn duration(self) -> Option<u64> {
+    pub(crate) fn setting_key(self) -> Option<&'static str> {
         match self {
-            Self::Timer => Some(60),
-            Self::Pomodoro => Some(25 * 60),
+            Self::Timer => Some("timer_seconds"),
+            Self::Pomodoro => Some("pomodoro_minutes"),
             Self::Stopwatch => None,
         }
+    }
+
+    fn duration(self, setting: Option<&str>) -> Option<u64> {
+        let (default, maximum, factor) = match self {
+            Self::Timer => (60, 86_400, 1),
+            Self::Pomodoro => (25, 180, 60),
+            Self::Stopwatch => return None,
+        };
+        // Numeric settings may arrive as integral decimal strings. Reject
+        // nonfinite, fractional and out-of-range values instead of silently
+        // truncating or overflowing the persisted elapsed-time calculation.
+        let value = setting.and_then(|raw| {
+            let raw = raw.trim();
+            let whole = match raw.split_once('.') {
+                Some((whole, fraction))
+                    if !fraction.is_empty() && fraction.bytes().all(|digit| digit == b'0') => whole,
+                Some(_) => return None,
+                None => raw,
+            };
+            whole.parse::<u64>().ok()
+        }).filter(|value| (1..=maximum).contains(value)).unwrap_or(default);
+        Some(value * factor)
     }
 }
 
@@ -84,12 +106,13 @@ fn format_duration(seconds: u64) -> String {
     format!("{:02}:{:02}", seconds / 60, seconds % 60)
 }
 
-pub(crate) fn view(kind: TimerKind, saved: &str, timestamp: u64) -> TimerView {
+pub(crate) fn view_configured(kind: TimerKind, saved: &str, timestamp: u64, setting: Option<&str>) -> TimerView {
     let state = State::decode(saved);
     let elapsed = state.elapsed(timestamp);
-    let seconds = kind.duration().map_or(elapsed, |duration| duration.saturating_sub(elapsed));
+    let duration = kind.duration(setting);
+    let seconds = duration.map_or(elapsed, |duration| duration.saturating_sub(elapsed));
     let value = format_duration(seconds);
-    let finished = kind.duration().is_some_and(|duration| elapsed >= duration);
+    let finished = duration.is_some_and(|duration| elapsed >= duration);
     let detail = if kind == TimerKind::Stopwatch { "elapsed" } else { "remaining" };
 
     let (detail, primary_label, primary_action, show_reset) = if finished {
@@ -106,10 +129,11 @@ pub(crate) fn view(kind: TimerKind, saved: &str, timestamp: u64) -> TimerView {
 }
 
 /// Return a new persisted value only on a supported state transition.
-pub(crate) fn transition(kind: TimerKind, saved: &str, action: &str, timestamp: u64) -> Option<String> {
+pub(crate) fn transition_configured(kind: TimerKind, saved: &str, action: &str, timestamp: u64, setting: Option<&str>) -> Option<String> {
     let state = State::decode(saved);
     let elapsed = state.elapsed(timestamp);
-    let finished = kind.duration().is_some_and(|duration| elapsed >= duration);
+    let duration = kind.duration(setting);
+    let finished = duration.is_some_and(|duration| elapsed >= duration);
     let next = match (action, state) {
         ("reset", _) => State::Ready,
         ("start", State::Ready) => State::Running { started_at: timestamp, prior_elapsed: 0 },
@@ -118,7 +142,7 @@ pub(crate) fn transition(kind: TimerKind, saved: &str, action: &str, timestamp: 
         // Old guest action names remain accepted while paused time is now
         // retained rather than silently discarded.
         ("pause" | "stop", State::Running { .. }) => State::Paused {
-            elapsed: kind.duration().map_or(elapsed, |duration| elapsed.min(duration)),
+            elapsed: duration.map_or(elapsed, |duration| elapsed.min(duration)),
         },
         _ => return None,
     };
@@ -128,6 +152,14 @@ pub(crate) fn transition(kind: TimerKind, saved: &str, action: &str, timestamp: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn view(kind: TimerKind, saved: &str, timestamp: u64) -> TimerView {
+        view_configured(kind, saved, timestamp, None)
+    }
+
+    fn transition(kind: TimerKind, saved: &str, action: &str, timestamp: u64) -> Option<String> {
+        transition_configured(kind, saved, action, timestamp, None)
+    }
 
     #[test]
     fn stopwatch_idle_is_zero_and_pause_resume_keeps_elapsed() {
@@ -183,4 +215,40 @@ mod tests {
         assert_eq!(view(TimerKind::Timer, "running:100:10", 90).value, "00:50");
         assert_eq!(view(TimerKind::Timer, "running:0:18446744073709551615", u64::MAX).value, "00:00");
     }
+    #[test]
+    fn configurable_durations_are_bounded_and_defaults_preserved() {
+        let timer = TimerKind::Timer;
+        let pomodoro = TimerKind::Pomodoro;
+        assert_eq!(timer.setting_key(), Some("timer_seconds"));
+        assert_eq!(pomodoro.setting_key(), Some("pomodoro_minutes"));
+        assert_eq!(TimerKind::Stopwatch.setting_key(), None);
+        assert_eq!(view_configured(timer, "", 100, Some("300")).value, "05:00");
+        assert_eq!(view_configured(pomodoro, "", 100, Some("45.0")).value, "45:00");
+        assert_eq!(view_configured(timer, "", 100, Some("86400")).value, "1440:00");
+        for invalid in [None, Some(""), Some("NaN"), Some("inf"), Some("0"), Some("-1"), Some("1.5"), Some("300.000000000000001"), Some("300."), Some("86401"), Some("1e100")] {
+            assert_eq!(view_configured(timer, "", 100, invalid).value, "01:00");
+        }
+        assert_eq!(view_configured(pomodoro, "", 100, Some("181")).value, "25:00");
+        assert_eq!(view_configured(TimerKind::Stopwatch, "", 100, Some("300")).value, "00:00");
+    }
+
+    #[test]
+    fn configured_duration_drives_view_and_actions_with_legacy_state() {
+        let kind = TimerKind::Timer;
+        let setting = Some("300");
+        let started = transition_configured(kind, "", "start", 100, setting).unwrap();
+        assert_eq!(started, "running:100:0");
+        assert_eq!(view_configured(kind, &started, 160, setting).value, "04:00");
+        let paused = transition_configured(kind, &started, "pause", 190, setting).unwrap();
+        assert_eq!(paused, "paused:90");
+        assert_eq!(view_configured(kind, &paused, 900, setting).value, "03:30");
+        let resumed = transition_configured(kind, &paused, "resume", 900, setting).unwrap();
+        assert_eq!(view_configured(kind, &resumed, 1110, setting).detail, "Finished");
+        // Legacy state and a live setting change retain elapsed seconds.
+        assert_eq!(view_configured(kind, "running:100", 160, Some("120")).value, "01:00");
+        assert_eq!(view_configured(kind, "paused:90", 900, Some("60")).detail, "Finished");
+        assert_eq!(transition_configured(kind, "paused:90", "resume", 900, Some("60")), None);
+        assert!(transition_configured(kind, "paused:90", "resume", 900, Some("120")).is_some());
+    }
+
 }
