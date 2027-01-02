@@ -146,8 +146,28 @@ fn now_playing(compact: bool) -> Vec<Node> {
     now_playing_nodes(compact, media_now().ok().flatten())
 }
 
+// Host positions are seconds. Unknown length is not zero progress, and
+// a stale overrun after a track change must not exceed the displayed total.
+fn media_progress(position: MediaPosition) -> Option<(f32, String)> {
+    let total = position.length;
+    if total == 0 {
+        return None;
+    }
+    let elapsed = position.elapsed.min(total);
+    let value = (f64::from(elapsed) / f64::from(total)) as f32;
+    let label = if total >= 3600 {
+        format!("{:01}:{:02}:{:02} / {:01}:{:02}:{:02}",
+            elapsed / 3600, elapsed / 60 % 60, elapsed % 60,
+            total / 3600, total / 60 % 60, total % 60)
+    } else {
+        format!("{:02}:{:02} / {:02}:{:02}",
+            elapsed / 60, elapsed % 60, total / 60, total % 60)
+    };
+    Some((value, label))
+}
+
 fn now_playing_nodes(compact: bool, media: Option<Media>) -> Vec<Node> {
-    let (title, detail, action) = match media {
+    let (title, detail, action, position) = match media {
         Some(media) => {
             let detail = if media.artist.is_empty() {
                 media.app
@@ -155,20 +175,27 @@ fn now_playing_nodes(compact: bool, media: Option<Media>) -> Vec<Node> {
                 format!("{} · {}", media.artist, media.app)
             };
             let action = if media.playing { "pause" } else { "play" };
-            (media.title, detail, action)
+            (media.title, detail, action, media.position.and_then(media_progress))
         }
-        None => ("No media playing".to_owned(), "Windows media session unavailable".to_owned(), "play"),
+        None => ("No media playing".to_owned(), "Windows media session unavailable".to_owned(), "play", None),
     };
-    vec![
-        column(vec![1, 6, 7]),
+    let mut nodes = Vec::with_capacity(if position.is_some() { 11 } else { 8 });
+    nodes.extend([
+        column(if position.is_some() { vec![1, 6, 7, 8] } else { vec![1, 6, 7] }),
         row(vec![2, 3, 4, 5]),
         icon(icon_for(if compact { "now-playing-bar" } else { "now-playing" })),
         text(if compact { "Now Playing Bar" } else { "Now Playing" }),
         spacer(),
         text(title),
         caption(detail),
-        button(if action == "pause" { "Pause" } else { "Play" }, action),
-    ]
+    ]);
+    if let Some((value, label)) = position {
+        // Read-only progress: WIT exposes no seek command. Use the existing
+        // button action and leave the host's reported position authoritative.
+        nodes.extend([progress(value), row(vec![9, 10]), caption(label)]);
+    }
+    nodes.push(button(if action == "pause" { "Pause" } else { "Play" }, action));
+    nodes
 }
 
 fn window_list(compact: bool) -> Vec<Node> {
@@ -386,6 +413,56 @@ mod render_tests {
         assert!(matches!(&done[5].kind, NodeKind::Text(value) if value == "00:00"));
         assert!(matches!(&done[8].kind, NodeKind::Button(button) if button.action == "reset"));
         assert_eq!(done.len(), 9);
+    }
+
+    #[test]
+    fn media_progress_uses_reported_seconds_without_changing_controls() {
+        for compact in [false, true] {
+            for (elapsed, length, expected, ratio) in [
+                (0, 120, "00:00 / 02:00", 0.0),
+                (32, 128, "00:32 / 02:08", 0.25),
+                (3661, 7200, "1:01:01 / 2:00:00", 3661.0 / 7200.0),
+                (u32::MAX, 120, "02:00 / 02:00", 1.0),
+                (u32::MAX, u32::MAX, "1193046:28:15 / 1193046:28:15", 1.0),
+            ] {
+                let mut item = media("Artist", true);
+                item.position = Some(MediaPosition { elapsed, length });
+                let nodes = now_playing_nodes(compact, Some(item));
+                assert!(matches!(&nodes[5].kind, NodeKind::Text(value) if value == "Synthetic track"));
+                assert!(matches!(&nodes[6].kind, NodeKind::Caption(value) if value == "Artist · Synthetic player"));
+                assert!(matches!(nodes[7].kind, NodeKind::Progress(value) if (value - ratio).abs() <= f32::EPSILON));
+                assert!(matches!(&nodes[9].kind, NodeKind::Caption(value) if value == expected));
+                assert!(matches!(&nodes[10].kind, NodeKind::Button(button) if button.action == "pause" && button.label == "Pause"));
+                // WIT child indices must point forward; each non-root node
+                // belongs to exactly one parent.
+                let mut parents = vec![0; nodes.len()];
+                for (index, node) in nodes.iter().enumerate() {
+                    for child in &node.children {
+                        let child = *child as usize;
+                        assert!(child > index && child < nodes.len());
+                        parents[child] += 1;
+                    }
+                }
+                assert_eq!(parents[0], 0);
+                assert!(parents[1..].iter().all(|count| *count == 1));
+            }
+        }
+    }
+
+    #[test]
+    fn media_progress_unknown_length_omits_bar_and_paused_position_is_preserved() {
+        for compact in [false, true] {
+            let mut unknown = media("", false);
+            unknown.position = Some(MediaPosition { elapsed: 99, length: 0 });
+            let nodes = now_playing_nodes(compact, Some(unknown));
+            assert_eq!(nodes.len(), 8);
+            assert!(matches!(&nodes[7].kind, NodeKind::Button(button) if button.action == "play"));
+            let mut paused = media("", false);
+            paused.position = Some(MediaPosition { elapsed: 60, length: 120 });
+            let nodes = now_playing_nodes(compact, Some(paused));
+            assert!(matches!(nodes[7].kind, NodeKind::Progress(value) if value == 0.5));
+            assert!(matches!(&nodes[10].kind, NodeKind::Button(button) if button.action == "play"));
+        }
     }
 
 }

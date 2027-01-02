@@ -94,7 +94,7 @@ height = 154
 [[widget]]
 name = "now-playing"
 label = { en = "Now Playing" }
-description = { en = "The live Windows media session." }
+description = { en = "The live Windows media session with playback progress when available." }
 refresh_seconds = 1
 width = 720
 height = 154
@@ -102,7 +102,7 @@ height = 154
 [[widget]]
 name = "now-playing-bar"
 label = { en = "Now Playing Bar" }
-description = { en = "A compact live Windows media session." }
+description = { en = "A compact live Windows media session with playback progress when available." }
 refresh_seconds = 1
 width = 744
 height = 154
