@@ -118,26 +118,35 @@ fn timer(widget: &str) -> Vec<Node> {
 }
 
 fn text_state(widget: &str) -> Vec<Node> {
-    let saved = load_state();
-    let value = if saved.is_empty() { "".to_owned() } else { saved };
+    text_state_nodes(widget, load_state())
+}
+
+fn text_state_nodes(widget: &str, saved: String) -> Vec<Node> {
+    // The input owns this text. Inspect its emptiness before moving it,
+    // instead of cloning up to 64 KiB of saved note state per render.
+    let has_content = !saved.is_empty();
+    let value = if has_content { saved } else { String::new() };
     vec![
         column(vec![1, 6, 7]),
         row(vec![2, 3, 4, 5]),
         icon(icon_for(widget)),
         text(if widget == "todos" { "Todos" } else { "Notes" }),
         spacer(),
-        input("content", if widget == "todos" { "Add a todo" } else { "Write a note" }, value.clone()),
-        caption(if value.is_empty() { "No saved content" } else { "Saved locally" }),
+        input("content", if widget == "todos" { "Add a todo" } else { "Write a note" }, value),
+        caption(if has_content { "Saved locally" } else { "No saved content" }),
         button("Clear", "clear"),
     ]
 }
 
 fn now_playing(compact: bool) -> Vec<Node> {
-    let media = media_now().ok().flatten();
+    now_playing_nodes(compact, media_now().ok().flatten())
+}
+
+fn now_playing_nodes(compact: bool, media: Option<Media>) -> Vec<Node> {
     let (title, detail, action) = match media {
         Some(media) => {
             let detail = if media.artist.is_empty() {
-                media.app.clone()
+                media.app
             } else {
                 format!("{} · {}", media.artist, media.app)
             };
@@ -228,3 +237,73 @@ impl Guest for Productivity {
 }
 
 export!(Productivity);
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+
+    #[test]
+    fn note_and_todo_preserve_exact_text_placeholder_caption_and_actions() {
+        for (widget, title, placeholder) in [("notes", "Notes", "Write a note"), ("todos", "Todos", "Add a todo")] {
+            for saved in ["", " ", "한글 🐈‍⬛\nTODO: synthetic"] {
+                let nodes = text_state_nodes(widget, saved.to_owned());
+                assert!(matches!(&nodes[3].kind, NodeKind::Text(value) if value == title));
+                assert!(matches!(&nodes[5].kind, NodeKind::TextInput(input)
+                    if input.id == "content" && input.placeholder == placeholder && input.value == saved));
+                assert!(matches!(&nodes[6].kind, NodeKind::Caption(value)
+                    if value == if saved.is_empty() {"No saved content"} else {"Saved locally"}));
+                assert!(matches!(&nodes[7].kind, NodeKind::Button(button)
+                    if button.label == "Clear" && button.action == "clear"));
+            }
+        }
+    }
+
+    #[test]
+    fn saved_note_buffer_is_transferred_to_input_without_a_full_copy() {
+        for widget in ["notes", "todos"] {
+            // The WIT save-state contract permits up to 64 KiB.
+            for saved in ["한글 synthetic\n".repeat(2048), "a".repeat(65_536)] {
+                let source = saved.as_ptr();
+                let length = saved.len();
+                let nodes = text_state_nodes(widget, saved);
+                let NodeKind::TextInput(input) = &nodes[5].kind else { panic!("text input") };
+                assert_eq!(input.value.len(), length);
+                assert_eq!(input.value.as_ptr(), source, "saved buffer was cloned");
+            }
+        }
+    }
+
+    fn media(artist: &str, playing: bool) -> Media {
+        Media { title: "Synthetic track".into(), artist: artist.into(), app: "Synthetic player".into(),
+            playing, position: None }
+    }
+
+    #[test]
+    fn now_playing_preserves_display_and_actions_for_media_and_absence() {
+        for compact in [false, true] {
+            for (artist, playing, detail, action, label) in [
+                ("", false, "Synthetic player", "play", "Play"),
+                ("Artist", true, "Artist · Synthetic player", "pause", "Pause"),
+            ] {
+                let nodes = now_playing_nodes(compact, Some(media(artist, playing)));
+                assert!(matches!(&nodes[5].kind, NodeKind::Text(value) if value == "Synthetic track"));
+                assert!(matches!(&nodes[6].kind, NodeKind::Caption(value) if value == detail));
+                assert!(matches!(&nodes[7].kind, NodeKind::Button(button) if button.action == action && button.label == label));
+            }
+            let nodes = now_playing_nodes(compact, None);
+            assert!(matches!(&nodes[5].kind, NodeKind::Text(value) if value == "No media playing"));
+            assert!(matches!(&nodes[6].kind, NodeKind::Caption(value) if value == "Windows media session unavailable"));
+            assert!(matches!(&nodes[7].kind, NodeKind::Button(button) if button.action == "play"));
+        }
+    }
+
+    #[test]
+    fn now_playing_without_artist_moves_the_application_label() {
+        let mut item = media("", false);
+        item.app = "Synthetic application ".repeat(40);
+        let source = item.app.as_ptr();
+        let nodes = now_playing_nodes(false, Some(item));
+        let NodeKind::Caption(detail) = &nodes[6].kind else { panic!("caption") };
+        assert_eq!(detail.as_ptr(), source, "application label was cloned");
+    }
+}
